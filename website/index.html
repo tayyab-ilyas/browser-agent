@@ -92,6 +92,7 @@
 <style>
   /* phone: the checklist, install and --help panels grow to fit instead of being cut off at the bottom */
   @media (max-width: 639px) {
+    #features { --hm: 2; }   /* the grown checklist panel makes this section two phone screens */
     #features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split { min-height: 0; }
     #install .frame--split::before, #faq .frame--split::before { display: none; }
     :is(#features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split) > .stage { position: relative; inset: auto; padding: 24px 16px; }
