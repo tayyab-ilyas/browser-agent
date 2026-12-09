@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,19 +7,21 @@ name = "browser-agent"
 version = "0.1.0"
 description = "Drive a real Chrome window from plain-English prompts using Claude."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
     "anthropic",
     "playwright",
     "openai",
+    "websockets",
 ]
 
 [project.scripts]
 browser-agent = "browser_agent.cli:main"
 
-[tool.setuptools]
-packages = ["browser_agent"]
+[tool.setuptools.packages.find]
+include = ["browser_agent", "browser_agent.*"]
 
 [tool.setuptools.package-data]
-browser_agent = ["*.js"]
+browser_agent = ["*.js", "extension/**/*"]
