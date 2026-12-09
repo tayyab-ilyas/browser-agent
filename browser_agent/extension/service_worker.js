@@ -166,9 +166,13 @@ async function attach(tabId) {
   attached.add(tabId);
   await chrome.debugger.sendCommand({ tabId }, "Page.enable");
   await chrome.debugger.sendCommand({ tabId }, "Runtime.enable");
-  // Pause top-level and frame document requests so the CLI's URL policy decides.
+  // Pause document requests so the CLI's URL policy decides: at the Request stage, and
+  // at the Response stage too, so a redirect from an allowed page to a blocked one is caught.
   await chrome.debugger.sendCommand({ tabId }, "Fetch.enable", {
-    patterns: [{ resourceType: "Document", requestStage: "Request" }],
+    patterns: [
+      { resourceType: "Document", requestStage: "Request" },
+      { resourceType: "Document", requestStage: "Response" },
+    ],
   });
 }
 
@@ -208,19 +212,25 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   emit("debugger.detached", { tabId: source.tabId, reason });
 });
 
-chrome.tabs.onCreated.addListener(async (tab) => {
+// Popups (window.open, target=_blank) that an agent tab's page opens join the agent's
+// group. Use webNavigation, not tabs.onCreated + openerTabId: Chrome also sets
+// openerTabId when the USER opens a new tab while an agent tab is active, and the
+// user's tabs must never be adopted.
+chrome.webNavigation.onCreatedNavigationTarget.addListener(async (details) => {
   await ready;
-  // Popups (window.open, target=_blank) from an agent tab join the agent's group.
-  if (status !== "connected" || tab.openerTabId === undefined || !agentTabs.has(tab.openerTabId)) return;
-  agentTabs.add(tab.id);
+  if (status !== "connected" || !agentTabs.has(details.sourceTabId)) return;
+  const tabId = details.tabId;
+  if (agentTabs.has(tabId)) return;
+  agentTabs.add(tabId);
   await saveState();
   try {
-    await ensureGroup(tab.id, tab.windowId);
-    await attach(tab.id);
+    const tab = await chrome.tabs.get(tabId);
+    await ensureGroup(tabId, tab.windowId);
+    await attach(tabId);
   } catch (e) { /* the popup may already be closing */ }
   // The popup's first navigation may have started before Fetch was enabled: the CLI
   // checks this URL itself and closes the tab if the policy refuses it.
-  emit("tab.created", { tabId: tab.id, openerTabId: tab.openerTabId, url: tab.pendingUrl || tab.url || "" });
+  emit("tab.created", { tabId, openerTabId: details.sourceTabId, url: details.url || "" });
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
