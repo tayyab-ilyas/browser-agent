@@ -10,6 +10,7 @@
 <meta property="og:description" content="Type a task in plain English and watch a real Chrome window do it, step by step.">
 <meta property="og:image" content="https://tayyab-ilyas.github.io/browser-agent/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://tayyab-ilyas.github.io/browser-agent/share.jpg">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#161c1a">
 <link rel="canonical" href="https://tayyab-ilyas.github.io/browser-agent/">
@@ -87,6 +88,15 @@
   @media (min-width: 1024px) and (max-width: 1279px) { #install .frame--split { --ratio: 110%; } }
   .close__word { font-size: clamp(32px, 10.6vw, 152px); }
   @media (max-width: 639px) { #features .panel { --p-h: 260px; } }
+</style>
+<style>
+  /* phone: the checklist, install and --help panels grow to fit instead of being cut off at the bottom */
+  @media (max-width: 639px) {
+    #features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split { min-height: 0; }
+    #install .frame--split::before, #faq .frame--split::before { display: none; }
+    :is(#features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split) > .stage { position: relative; inset: auto; padding: 24px 16px; }
+    :is(#features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split) > .stage > .at-rise { position: relative; inset: auto; }
+  }
 </style>
 </head>
 <body>
@@ -182,7 +192,7 @@
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">N</span><span class="ui-win__who">navigate</span><span class="ui-win__sub">github.com/anthropics/anthropic-sdk-python</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">1</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">R</span><span class="ui-win__who">read_page</span><span class="ui-win__sub">Interactive elements</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">2</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">F</span><span class="ui-win__who">find</span><span class="ui-win__sub">The Star button</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">3</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">T</span><span class="ui-win__who">type</span><span class="ui-win__sub">Into the search box, after Proceed? y</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">4</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">T</span><span class="ui-win__who">type</span><span class="ui-win__sub">Into the search box, no prompt needed</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">4</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">L</span><span class="ui-win__who">left_click</span><span class="ui-win__sub">ref_88, Star</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">5</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">R</span><span class="ui-win__who">read_page</span><span class="ui-win__sub">Check the button now reads Starred</span><span class="ui-win__st" data-st>Running</span><span class="ui-win__age">6</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">N</span><span class="ui-win__who">navigate</span><span class="ui-win__sub">news.ycombinator.com</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">1</span></li>
@@ -236,14 +246,14 @@
       <div class="grid">
         <article class="card card--row card--open span-6 m-nolift">
           <h3>Turns one prompt into browser steps</h3>
-          <p>Claude by default, or OpenAI with --provider, picks the next tool each time, up to 60 steps a run.</p>
+          <p>Claude or OpenAI, whichever key you set (or choose with --provider), picks the next tool each time, up to 60 steps a run.</p>
           <div class="panel" data-fx="grain-gradient" data-fx-seed="31" data-fx-palette='{"bg":"#d9ccb7","surface":"#e9e0d2","ink":"#2a2622","accent":"#a8794a"}' data-fx-params='{"grainMotion":0,"speed":0}'>
             <div class="dg" data-diagram='{"layout":"lanes","alt":"Your prompt goes to Claude, which opens pages, reads them and clicks or types in Chrome.","input":{"label":"Prompt","icon":"ui:terminal","sub":"your task"},"core":{"label":"Claude","icon":"claude"},"lanes":[{"label":"Open","icon":"chrome","done":true,"sub":"navigate"},{"label":"Read","icon":"ui:file-text","done":true,"sub":"read_page"},{"label":"Act","icon":"ui:mouse-pointer-click","done":true,"sub":"left_click"}]}'></div>
           </div>
         </article>
         <article class="card card--row card--open span-6 m-nolift">
           <h3>Confirms risky actions in the terminal</h3>
-          <p>Before typing, submitting, posting, deleting or paying, it asks Proceed? and waits for y. The check is a heuristic, so watch the window.</p>
+          <p>Before typing outside a search box, submitting, posting, deleting or paying, it asks Proceed? and waits for y. The check is a heuristic, so watch the window.</p>
           <div class="panel" data-fx="grain-gradient" data-fx-seed="32" data-fx-palette='{"bg":"#cdd6c6","surface":"#dce3d6","ink":"#262d24","accent":"#6c8e63"}' data-fx-params='{"grainMotion":0,"speed":0}'>
             <div class="stage"><div class="at-rise fit" style="--fit-max:340px;--ax:max(24px, 50% - 170px);--ay:40px;--ay-sm:24px">
               <div class="ui ui-panel ui-checks" data-ui="checklist">
@@ -254,7 +264,7 @@
                 </div>
                 <div class="ui-checks__bar"><i data-checks-bar style="--k:0.4"></i></div>
                 <ul class="ui-checks__list">
-                  <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Type into the search box</span></li>
+                  <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Type into the comment box</span></li>
                   <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Submit the form</span></li>
                   <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Post the comment</span></li>
                   <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Delete the draft</span></li>
@@ -291,7 +301,7 @@
 <span class="ui-code__ln" data-n="4"><span class="k">source</span> .venv/bin/activate</span>
 <span class="ui-code__ln" data-n="5"><span class="k">pip install</span> -e .</span>
 <span class="ui-code__ln" data-n="6"><span class="k">python</span> -m playwright install chromium</span>
-<span class="ui-code__ln" data-n="7"></span>
+<span class="ui-code__ln" data-n="7">&nbsp;</span>
 <span class="ui-code__ln is-mark" data-n="8"><span class="f">browser-agent</span> <span class="n">"star anthropics/anthropic-sdk-python"</span></span></code></pre>
               <div class="ui-code__hint" data-code-hint><span class="ui-dot"></span><span data-code-text>On Windows, activate with .venv\Scripts\activate.</span></div>
             </div>
@@ -324,7 +334,7 @@
 <span class="ui-code__ln is-mark" data-n="3"><span class="k">--approve</span> risky    <span class="c">or all, none</span></span>
 <span class="ui-code__ln" data-n="4"><span class="k">--headless</span>         <span class="c">no window</span></span>
 <span class="ui-code__ln" data-n="5"><span class="k">--browser</span> chrome   <span class="c">or chromium, msedge</span></span>
-<span class="ui-code__ln" data-n="6"><span class="k">--provider</span> auto       <span class="c">or anthropic, openai</span></span>
+<span class="ui-code__ln" data-n="6"><span class="k">--provider</span> auto    <span class="c">or anthropic, openai</span></span>
 <span class="ui-code__ln" data-n="7"><span class="k">--model</span> claude-opus-5-5</span>
 <span class="ui-code__ln" data-n="8"><span class="k">--effort</span> medium</span>
 <span class="ui-code__ln" data-n="9"><span class="k">--max-steps</span> <span class="n">60</span></span>
