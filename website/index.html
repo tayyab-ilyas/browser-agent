@@ -103,8 +103,9 @@
 <style>
   /* task cards: one example run each (prompt, numbered steps, result or approval) */
   .tasks > .task { display: flex; flex-direction: column; gap: var(--s-3); }
-  .task > p { margin: 0; color: var(--muted); }
-  .run { margin-top: auto; padding: 14px 16px; border-radius: 12px; font: 13px/1.5 var(--font-mono); background: var(--surface); border: 1px solid color-mix(in oklch, var(--ink) 12%, transparent); }
+  .task > p { margin: 0; }
+  .task > h3 { margin: 0; font-size: 18px; line-height: 1.3; }
+  .run { padding: 14px 16px; border-radius: 12px; font: 13px/1.5 var(--font-mono); background: var(--surface); border: 1px solid color-mix(in oklch, var(--ink) 12%, transparent); }
   .run p { margin: 0; }
   .run__cmd { display: flex; gap: 8px; }
   .run__cmd code { font: inherit; overflow-wrap: anywhere; }
@@ -123,8 +124,7 @@
     .run { padding: 12px 14px; font-size: 12.5px; line-height: 1.45; }
     .run__steps { margin: 8px 0; }
   }
-  .own__list { margin: 0; padding-left: 1.2em; list-style: disc; display: grid; gap: var(--s-2); }
-  .own__list li::marker { color: var(--accent); }
+  .own__list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s-2); }
   @media (max-width: 639px) {
     .tasks > .task--desk { display: none; }   /* the HN run is the hero's; the Star approval repeats the form's */
     #own-chrome .frame--split { min-height: 0; }
@@ -201,43 +201,49 @@
     </div></div>
   </section>
 
-  <section class="section" id="tasks" aria-labelledby="tasks-h" style="--h:2">
+  <section class="section g2" id="tasks" aria-labelledby="tasks-h">
     <div class="wrap">
-      <div class="section-head">
-        <h2 id="tasks-h">Tasks you can hand it today</h2>
-        <p class="t-lead">One sentence in, numbered browser steps out. Reading runs on its own; typing, sending, buying or starring waits for your y.</p>
-      </div>
-      <div class="grid tasks">
-        <article class="card task task--desk span-4">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="tasks-h">browser-agent tasks, from prompt to result</h2>
+          <p class="t-lead">One sentence in, numbered browser steps out. Reading runs on its own; typing, sending, buying or starring waits for your y.</p>
+        </div>
+        <div class="grid tasks">
+        <article class="task task--desk span-4">
           <h3>Summarize the news</h3>
           <p>Reads the front page and writes the summary. Nothing to approve.</p>
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent summarize the top 5 stories on news.ycombinator.com"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "summarize the top 5 stories on news.ycombinator.com"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">news.ycombinator.com</span></li><li><span class="run__tool">get_page_text</span><span class="run__arg">front page</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>Five stories, one line each, with links</span></p></div>
         </article>
-        <article class="card task span-4">
+        <article class="task span-4">
           <h3>Triage your GitHub notifications</h3>
           <p>Runs in your own signed-in Chrome, so it sees your inbox.</p>
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent --browser extension list my GitHub notifications that mention me"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent --browser extension "list my GitHub notifications that mention me"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">github.com/notifications</span></li><li><span class="run__tool">find</span><span class="run__arg">threads that mention you</span></li><li><span class="run__tool">get_page_text</span><span class="run__arg">each thread</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>The threads that mention you, newest first</span></p></div>
         </article>
-        <article class="card task span-4">
+        <article class="task span-4">
           <h3>Compare a price across shops</h3>
           <p>Opens each shop in turn and reads the price off the page.</p>
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent compare the price of a Kindle Paperwhite on amazon.com and bestbuy.com"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "compare the price of a Kindle Paperwhite on amazon.com and bestbuy.com"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">amazon.com</span></li><li><span class="run__tool">find</span><span class="run__arg">price</span></li><li><span class="run__tool">navigate</span><span class="run__arg">bestbuy.com</span></li><li><span class="run__tool">find</span><span class="run__arg">price</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>Both prices side by side, with links</span></p></div>
         </article>
-        <article class="card task span-4">
-          <h3>Fill in a repetitive form</h3>
+        </div>
+      </div>
+      <div class="group">
+        <div class="grid tasks">
+        <article class="task span-4">
+          <h3>RSVP form, held at Submit</h3>
           <p>Types the fields, then stops before the click that sends it.</p>
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent fill in the RSVP form on this page with my name and email, then submit"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "fill in the RSVP form on this page with my name and email, then submit"</code></p><ol class="run__steps"><li><span class="run__tool">read_page</span><span class="run__arg">form fields</span></li><li><span class="run__tool">type</span><span class="run__arg">Name, after Proceed? y</span></li><li><span class="run__tool">type</span><span class="run__arg">Email, after Proceed? y</span></li></ol><p class="run__end run__end--ask"><span class="run__warn" aria-hidden="true">!</span><span>Click button "Submit"? <b>Proceed? [y/N]</b></span></p></div>
         </article>
-        <article class="card task span-4">
+        <article class="task span-4">
           <h3>Check a delivery</h3>
           <p>Uses the order page you are already signed in to.</p>
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent --browser extension when does my latest Amazon order arrive?"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent --browser extension "when does my latest Amazon order arrive?"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">amazon.com/your-orders</span></li><li><span class="run__tool">find</span><span class="run__arg">latest order</span></li><li><span class="run__tool">get_page_text</span><span class="run__arg">delivery status</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>The delivery date the order page shows</span></p></div>
         </article>
-        <article class="card task task--desk span-4">
-          <h3>Star a repository</h3>
+        <article class="task task--desk span-4">
+          <h3>GitHub star, after a y</h3>
           <p>A click with a real effect, so the terminal asks first.</p>
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent star anthropics/anthropic-sdk-python on GitHub"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "star anthropics/anthropic-sdk-python on GitHub"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">github.com/anthropics/anthropic-sdk-python</span></li><li><span class="run__tool">find</span><span class="run__arg">Star button</span></li></ol><p class="run__end run__end--ask"><span class="run__warn" aria-hidden="true">!</span><span>Click button "Star"? <b>Proceed? [y/N]</b></span></p></div>
         </article>
+        </div>
       </div>
     </div>
   </section>
@@ -256,7 +262,7 @@
           </div>
         </article>
         <article class="card card--row card--open span-6 m-nolift">
-          <h3>Confirms risky actions in the terminal</h3>
+          <h3>Approval prompts in the terminal</h3>
           <p>Before typing outside a search box, submitting, posting, deleting or paying, it asks Proceed? and waits for y. The check is a heuristic, so watch the window.</p>
           <div class="panel" data-fx="grain-gradient" data-fx-seed="32" data-fx-palette='{"bg":"#cdd6c6","surface":"#dce3d6","ink":"#262d24","accent":"#6c8e63"}' data-fx-params='{"grainMotion":0,"speed":0}'>
             <div class="stage"><div class="at-rise fit" style="--fit-max:340px;--ax:max(24px, 50% - 170px);--ay:40px;--ay-sm:24px">
