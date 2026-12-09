@@ -179,6 +179,8 @@ class PlaywrightBrowser(BetaAbstractBrowserToolset20260801):
                     raise ToolError("No tab is open. Use new_tab first.")
                 self._active = pages[-1]
             return self._active
+        if tab_id.isdigit():  # models sometimes write "2" for "tab-2"
+            tab_id = f"tab-{tab_id}"
         for p in self._pages():
             if self._tab_ids[id(p)] == tab_id:
                 return p

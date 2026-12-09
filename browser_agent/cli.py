@@ -7,10 +7,9 @@ import os
 import sys
 from pathlib import Path
 
-import anthropic
-
 from . import __version__
 from .agent import MODEL, Agent, RunLog
+from .openai_agent import OPENAI_MODEL
 from .policy import Approver, make_url_policy
 
 # One home for the login profile and run logs, so logins work from any folder.
@@ -31,10 +30,42 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(key, value)
 
 
+def _pick_provider(choice: str) -> str | None:
+    if choice != "auto":
+        return choice
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+        return "anthropic"
+    if os.environ.get("OPENAI_API_KEY"):
+        return "openai"
+    return None
+
+
+def _report_api_error(e: Exception, provider: str) -> bool:
+    """Print a friendly message for API errors from the Anthropic or OpenAI SDK."""
+    root = type(e).__module__.split(".")[0]
+    if root not in ("anthropic", "openai"):
+        return False
+    name = "Claude API" if root == "anthropic" else "OpenAI API"
+    key = "ANTHROPIC_API_KEY" if root == "anthropic" else "OPENAI_API_KEY"
+    kind = type(e).__name__
+    if kind == "AuthenticationError":
+        msg = f"The {name} rejected the key. Check {key} (env var, ./.env or ~/.browser-agent/.env)."
+    elif kind == "RateLimitError":
+        msg = f"Rate limited or out of quota on the {name}. Wait a moment, or check your plan and billing."
+    elif kind == "APIConnectionError" or kind == "APITimeoutError":
+        msg = f"Could not reach the {name}. Check your connection."
+    elif hasattr(e, "status_code"):
+        msg = f"{name} error {getattr(e, 'status_code', '')}: {getattr(e, 'message', e)}"
+    else:
+        return False
+    print(f"\033[31m{msg}\033[0m")
+    return True
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="browser-agent",
-        description="Tell Claude what to do in a web browser, in plain English.",
+        description="Tell an AI (Claude or OpenAI) what to do in a web browser, in plain English.",
         epilog='examples:\n'
                '  browser-agent "open news.ycombinator.com and list the top 5 stories"\n'
                '  browser-agent --login https://github.com/login\n'
@@ -55,9 +86,13 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--headless", action="store_true", help="run without a visible window")
     p.add_argument("--browser", choices=["chrome", "chromium", "msedge"], default="chrome",
                    help="which browser to drive (default: chrome, falls back to chromium)")
-    p.add_argument("--model", default=MODEL, help=f"Claude model (default: {MODEL})")
+    p.add_argument("--provider", choices=["auto", "anthropic", "openai"], default="auto",
+                   help="which AI drives the browser (default: auto = Anthropic if ANTHROPIC_API_KEY "
+                        "is set, otherwise OpenAI if OPENAI_API_KEY is set)")
+    p.add_argument("--model", default=None,
+                   help=f"model id (default: {MODEL} for anthropic, {OPENAI_MODEL} for openai)")
     p.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], default="medium",
-                   help="how hard Claude thinks per step (default: medium)")
+                   help="how hard the model thinks per step (default: medium)")
     p.add_argument("--max-steps", type=int, default=60, help="browser actions per task (default: 60)")
     p.add_argument("--runs-dir", type=Path, default=None, help="where logs and screenshots go (default: ~/.browser-agent/runs)")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -93,9 +128,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Saved. Profile: {profile}")
         return 0
 
+    provider = _pick_provider(args.provider)
+    if provider is None:
+        print("\033[31mNo API key found. Set ANTHROPIC_API_KEY or OPENAI_API_KEY "
+              "(in your environment, ./.env or ~/.browser-agent/.env), or run `ant auth login`.\033[0m")
+        return 1
+
     approver = Approver(mode=args.approve)
     if args.approve == "none":
-        print("\033[33mWarning: --approve none lets Claude type, post and click anything without asking.\033[0m")
+        print("\033[33mWarning: --approve none lets the agent type, post and click anything without asking.\033[0m")
     browser = PlaywrightBrowser(
         profile_dir=profile, headless=args.headless, channel=channel, allowed_domains=allowed,
         on_event=lambda m: print(f"\033[2m{m}\033[0m"),
@@ -103,8 +144,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     approver.driver = browser
     log = RunLog(runs_dir)
-    agent = Agent(browser, model=args.model, effort=args.effort, max_steps=args.max_steps, run_log=log)
-    print(f"\033[2mLogging to {log.dir}\033[0m")
+    if provider == "openai":
+        from .openai_agent import OpenAIAgent
+
+        agent = OpenAIAgent(browser, model=args.model or OPENAI_MODEL, effort=args.effort,
+                            max_steps=args.max_steps, run_log=log)
+    else:
+        agent = Agent(browser, model=args.model or MODEL, effort=args.effort,
+                      max_steps=args.max_steps, run_log=log)
+    print(f"\033[2m{provider} · {agent.model} · logging to {log.dir}\033[0m")
 
     task = " ".join(args.task).strip()
     try:
@@ -118,15 +166,11 @@ def main(argv: list[str] | None = None) -> int:
                     break
             try:
                 answer = agent.run(task)
-            except anthropic.AuthenticationError:
-                print("\033[31mNot signed in to the Claude API. Run `ant auth login`, or set ANTHROPIC_API_KEY (a .env file works too).\033[0m")
-                return 1
-            except anthropic.RateLimitError:
-                print("\033[31mRate limited by the Claude API. Wait a moment and try again.\033[0m")
-            except anthropic.APIStatusError as e:
-                print(f"\033[31mClaude API error {e.status_code}: {e.message}\033[0m")
-            except anthropic.APIConnectionError:
-                print("\033[31mCould not reach the Claude API. Check your connection.\033[0m")
+            except Exception as e:  # noqa: BLE001 - API errors from either SDK
+                if not _report_api_error(e, provider):
+                    raise
+                if type(e).__name__ == "AuthenticationError":
+                    return 1
             else:
                 print(f"\n\033[32m✓\033[0m {answer}")
             if args.task:  # one-shot mode: ask for follow-ups only if run interactively

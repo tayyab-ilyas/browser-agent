@@ -48,6 +48,8 @@ def is_allowed_url(url: str, allowed_domains: tuple[str, ...] = ()) -> bool:
     """Only http(s) to public hosts (and about:blank). Optionally only allowlisted domains."""
     if url.lower() == "about:blank":
         return True
+    if re.search(r"[\s\x00-\x1f\x7f\"<>{}|^`]", url.strip()):  # malformed: not a single URL
+        return False
     try:
         parts = urlsplit(normalize_url(url).replace("\\", "/"))
     except ValueError:
