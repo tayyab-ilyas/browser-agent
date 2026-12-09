@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>browser-agent</title>
+<style>
+  body { font: 13px/1.45 system-ui, sans-serif; width: 300px; margin: 0; padding: 14px; color: #1d2321; }
+  h1 { font-size: 14px; margin: 0 0 10px; }
+  label { display: block; font-weight: 600; margin: 10px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: 12px ui-monospace, Consolas, monospace; border: 1px solid #b9c0bc; border-radius: 6px; }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  button { flex: 1; padding: 7px 0; border: 1px solid #2d7d6b; border-radius: 6px; background: #2d7d6b; color: #fff; font: inherit; cursor: pointer; }
+  button.secondary { background: #fff; color: #2d7d6b; }
+  #status { padding: 6px 8px; border-radius: 6px; background: #eef1ef; }
+  #status[data-s="connected"] { background: #dcefe8; }
+  #status[data-s="rejected"] { background: #f6e0dc; }
+  #err { color: #8a3a2e; margin-top: 6px; min-height: 1em; }
+  p.hint { color: #59605c; margin: 10px 0 0; font-size: 12px; }
+  code { font: 12px ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+  <h1>browser-agent</h1>
+  <div id="status" data-s="disconnected">Status: …</div>
+  <div id="err"></div>
+  <label for="token">Pairing token</label>
+  <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="paste from: browser-agent extension">
+  <label for="port">Port</label>
+  <input id="port" type="number" min="1024" max="65535" placeholder="47661">
+  <div class="row">
+    <button id="save">Save</button>
+    <button id="connect" class="secondary">Connect</button>
+  </div>
+  <p class="hint">The agent only works in tabs it opens, in the <b>browser-agent</b> tab group. Click Cancel on Chrome's debugging bar to stop a run.</p>
+  <script src="popup.js"></script>
+</body>
+</html>
