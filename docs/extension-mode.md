@@ -38,8 +38,13 @@ Changes to this protocol go through moham-a5 so both sides stay in sync.
 ## Safety rules (both sides enforce)
 
 1. **Agent tabs only.** The agent works only in tabs it opened itself, kept in
-   a tab group titled `browser-agent`. Popups opened from an agent tab
-   (`openerTabId` is an agent tab) join the group. The user's other tabs are
+   a tab group titled `browser-agent`. Popups opened from an agent tab join
+   the group, detected **only** via `chrome.webNavigation.onCreatedNavigationTarget`
+   whose `sourceTabId` is an agent tab (fires for links and `window.open`,
+   not for Ctrl+T or the user's own new tabs). `openerTabId` alone is not
+   enough: Chrome sets it on tabs the user opens while an agent tab is
+   active. Needs the `webNavigation` permission. The CLI never adopts a tab
+   that only appears in `tabs.list`. The user's other tabs are
    never listed, read, attached to or closed.
 2. **Pairing token.** The CLI generates a random token (32+ bytes, urlsafe) and
    stores it in `~/.browser-agent/extension-token`. The user pastes it into the
@@ -123,6 +128,12 @@ implements the same methods as `PlaywrightBrowser`, using CDP over the bridge:
 - URL guard: on `Fetch.requestPaused` for a top-level Document request, call
   `is_allowed_url`, then `Fetch.continueRequest` or
   `Fetch.failRequest(BlockedByClient)` and add `BetaNavigationRefused`.
+- Redirects: the `Request` stage does not pause redirect hops, so the
+  extension enables Fetch with **both** patterns,
+  `{resourceType: "Document", requestStage: "Request"}` and
+  `{resourceType: "Document", requestStage: "Response"}`. At the Response
+  stage, a 3xx is checked against its `Location` (resolved against the
+  request URL) and failed or continued; any other status is continued at once.
 
 Share key mapping and other helpers with `driver.py` instead of copying them.
 The viewport is the user's real window: report its size, and don't emulate a
@@ -132,8 +143,10 @@ different one.
 
 - `--browser extension`: use `ExtensionBrowser`. It waits up to 60 s for the
   extension to connect and says how to install or pair it if it doesn't.
-- `browser-agent extension` (subcommand or `--extension-setup`): prints the
-  folder to "Load unpacked" from, plus the pairing token (created if missing).
+  `--login` and `--headless` are refused in this mode; `--profile` is ignored.
+- `--ext-port N`: bridge port (default 47661); set the same port in the popup.
+- `--extension-setup [--new-token]`: prints the folder to "Load unpacked"
+  from, plus the pairing token (created if missing; replaced with `--new-token`).
 - `--login` does not apply in extension mode: the user is already signed in.
 
 ## Done when
