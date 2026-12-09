@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Browser profile: holds login cookies. Never commit.
+profile/
+
+# Run logs and screenshots
+runs/
+
+# Secrets
+.env

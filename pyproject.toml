@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "browser-agent"
+version = "0.1.0"
+description = "Drive a real Chrome window from plain-English prompts using Claude."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic",
+    "playwright",
+]
+
+[project.scripts]
+browser-agent = "browser_agent.cli:main"
+
+[tool.setuptools]
+packages = ["browser_agent"]
