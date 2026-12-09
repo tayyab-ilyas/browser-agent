@@ -1,0 +1,259 @@
+// browser-agent bridge: connects to the browser-agent CLI on 127.0.0.1 and runs its
+// commands in tabs the agent opened itself (the "browser-agent" tab group) — never in
+// the user's other tabs. Protocol: docs/extension-mode.md.
+
+const VERSION = chrome.runtime.getManifest().version;
+const DEFAULT_PORT = 47661;
+const GROUP_TITLE = "browser-agent";
+const RECONNECT_ALARM = "reconnect";
+
+// CDP methods the CLI may send. Everything else (Network.getAllCookies, Storage.*,
+// Target.*, Browser.* ...) is refused. File upload and download control are refused
+// too: the Playwright driver can't do those either.
+const CDP_ALLOW = [/^Page\./, /^Runtime\.(evaluate|callFunctionOn)$/, /^Input\./, /^DOM\./,
+  /^Fetch\.(continueRequest|failRequest)$/, /^Emulation\.setFocusEmulationEnabled$/];
+const CDP_DENY = new Set(["DOM.setFileInputFiles", "Page.setDownloadBehavior"]);
+const FORWARD_EVENTS = new Set(["Page.javascriptDialogOpening", "Page.loadEventFired",
+  "Page.frameNavigated", "Fetch.requestPaused"]);
+
+let ws = null;
+let status = "disconnected"; // disconnected | connecting | connected | rejected | not paired
+let lastError = "";
+const agentTabs = new Set(); // tab ids the agent opened (or popups from them)
+const attached = new Set();  // agent tabs the debugger is attached to now
+let groupId = null;
+
+// ------------------------------------------------------------------ state
+
+async function saveState() {
+  await chrome.storage.session.set({ agentTabs: [...agentTabs], groupId });
+}
+
+async function loadState() {
+  const s = await chrome.storage.session.get(["agentTabs", "groupId"]);
+  for (const id of s.agentTabs || []) {
+    try { await chrome.tabs.get(id); agentTabs.add(id); } catch (e) { /* closed */ }
+  }
+  groupId = s.groupId ?? null;
+}
+const ready = loadState();
+
+function setStatus(s, err = "") {
+  status = s;
+  lastError = err;
+  chrome.runtime.sendMessage({ type: "status", status, lastError }).catch(() => {});
+  chrome.action.setBadgeText({ text: s === "connected" ? "on" : "" });
+  chrome.action.setBadgeBackgroundColor({ color: "#2d7d6b" });
+}
+
+// ------------------------------------------------------------------ socket
+
+async function connect() {
+  await ready;
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  const { token, port } = await chrome.storage.local.get(["token", "port"]);
+  if (!token) { setStatus("not paired"); return; }
+  setStatus("connecting");
+  let sock;
+  try {
+    sock = new WebSocket(`ws://127.0.0.1:${Number(port) || DEFAULT_PORT}/`);
+  } catch (e) {
+    setStatus("disconnected", String(e));
+    return;
+  }
+  ws = sock;
+  sock.onopen = () => {
+    const chromeVersion = (navigator.userAgent.match(/Chrome\/(\S+)/) || [])[1] || "";
+    sock.send(JSON.stringify({ op: "hello", token, version: VERSION, chrome: chromeVersion }));
+  };
+  sock.onmessage = (ev) => onMessage(sock, ev.data);
+  sock.onclose = (ev) => {
+    if (ws === sock) ws = null;
+    if (ev.code === 4001) setStatus("rejected", "The CLI rejected the token. Paste the current one from `browser-agent extension`.");
+    else setStatus("disconnected", status === "connecting" ? "No browser-agent CLI is running." : "");
+    detachAll(); // the run is over (or the CLI died): let go of every agent tab
+  };
+  sock.onerror = () => {}; // onclose follows
+}
+
+function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+function emit(event, fields) { send({ event, ...fields }); }
+
+async function onMessage(sock, data) {
+  let msg;
+  try { msg = JSON.parse(data); } catch (e) { return; }
+  if (msg.op === "welcome") { setStatus("connected"); return; }
+  if (status !== "connected" || sock !== ws) return; // nothing runs before a welcome
+  if (msg.op === "ping" && msg.id === undefined) return; // server keepalive
+  if (typeof msg.id !== "number") return;
+  try {
+    const result = await handle(msg);
+    send({ id: msg.id, ok: true, result: result ?? {} });
+  } catch (e) {
+    send({ id: msg.id, ok: false, error: e?.message || String(e) });
+  }
+}
+
+// ------------------------------------------------------------------ ops
+
+function agentTab(tabId) {
+  if (typeof tabId !== "number" || !agentTabs.has(tabId)) {
+    throw new Error(`Tab ${tabId} is not a browser-agent tab.`);
+  }
+  return tabId;
+}
+
+async function handle(msg) {
+  switch (msg.op) {
+    case "ping": return {};
+    case "tabs.create": return await createTab(String(msg.url || "about:blank"), msg.active !== false);
+    case "tabs.list": return { tabs: await listTabs() };
+    case "tabs.activate": {
+      const tab = await chrome.tabs.update(agentTab(msg.tabId), { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+      return {};
+    }
+    case "tabs.close":
+      await chrome.tabs.remove(agentTab(msg.tabId));
+      return {};
+    case "cdp": {
+      const tabId = agentTab(msg.tabId);
+      const method = String(msg.method || "");
+      if (CDP_DENY.has(method) || !CDP_ALLOW.some((re) => re.test(method))) {
+        throw new Error(`CDP method ${method} is not allowed in extension mode.`);
+      }
+      if (!attached.has(tabId)) throw new Error(`The debugger is not attached to tab ${tabId}.`);
+      return await chrome.debugger.sendCommand({ tabId }, method, msg.params || {});
+    }
+    case "end":
+      await detachAll();
+      return {};
+    default:
+      throw new Error(`Unknown op ${msg.op}`);
+  }
+}
+
+async function listTabs() {
+  const tabs = [];
+  for (const id of agentTabs) {
+    try {
+      const t = await chrome.tabs.get(id);
+      tabs.push({ tabId: t.id, url: t.url || t.pendingUrl || "", title: t.title || "", active: t.active });
+    } catch (e) { agentTabs.delete(id); }
+  }
+  return tabs;
+}
+
+async function ensureGroup(tabId, windowId) {
+  if (groupId !== null) {
+    try {
+      const g = await chrome.tabGroups.get(groupId);
+      if (g.windowId === windowId) {
+        await chrome.tabs.group({ groupId, tabIds: [tabId] });
+        return;
+      }
+    } catch (e) { groupId = null; }
+  }
+  groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
+  await chrome.tabGroups.update(groupId, { title: GROUP_TITLE, color: "cyan" });
+}
+
+async function attach(tabId) {
+  await chrome.debugger.attach({ tabId }, "1.3");
+  attached.add(tabId);
+  await chrome.debugger.sendCommand({ tabId }, "Page.enable");
+  await chrome.debugger.sendCommand({ tabId }, "Runtime.enable");
+  // Pause top-level and frame document requests so the CLI's URL policy decides.
+  await chrome.debugger.sendCommand({ tabId }, "Fetch.enable", {
+    patterns: [{ resourceType: "Document", requestStage: "Request" }],
+  });
+}
+
+async function createTab(url, active) {
+  // Open blank first and navigate only after Fetch is enabled, so the very first
+  // navigation goes through the URL policy too.
+  const tab = await chrome.tabs.create({ url: "about:blank", active });
+  agentTabs.add(tab.id);
+  await saveState();
+  await ensureGroup(tab.id, tab.windowId);
+  await attach(tab.id);
+  if (url && url !== "about:blank") {
+    // Don't await: the navigation pauses in Fetch until the CLI answers
+    // Fetch.requestPaused, and the CLI may be waiting for this reply first.
+    chrome.debugger.sendCommand({ tabId: tab.id }, "Page.navigate", { url }).catch(() => {});
+  }
+  return { tabId: tab.id };
+}
+
+async function detachAll() {
+  for (const tabId of [...attached]) {
+    try { await chrome.debugger.detach({ tabId }); } catch (e) { /* already gone */ }
+    attached.delete(tabId);
+  }
+}
+
+// ------------------------------------------------------------------ events
+
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  if (source.tabId === undefined || !agentTabs.has(source.tabId)) return;
+  if (FORWARD_EVENTS.has(method)) emit("cdp.event", { tabId: source.tabId, method, params });
+});
+
+chrome.debugger.onDetach.addListener((source, reason) => {
+  if (source.tabId === undefined || !agentTabs.has(source.tabId)) return;
+  attached.delete(source.tabId);
+  emit("debugger.detached", { tabId: source.tabId, reason });
+});
+
+chrome.tabs.onCreated.addListener(async (tab) => {
+  await ready;
+  // Popups (window.open, target=_blank) from an agent tab join the agent's group.
+  if (status !== "connected" || tab.openerTabId === undefined || !agentTabs.has(tab.openerTabId)) return;
+  agentTabs.add(tab.id);
+  await saveState();
+  try {
+    await ensureGroup(tab.id, tab.windowId);
+    await attach(tab.id);
+  } catch (e) { /* the popup may already be closing */ }
+  // The popup's first navigation may have started before Fetch was enabled: the CLI
+  // checks this URL itself and closes the tab if the policy refuses it.
+  emit("tab.created", { tabId: tab.id, openerTabId: tab.openerTabId, url: tab.pendingUrl || tab.url || "" });
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  if (!agentTabs.has(tabId)) return;
+  agentTabs.delete(tabId);
+  attached.delete(tabId);
+  await saveState();
+  emit("tab.removed", { tabId });
+});
+
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (!agentTabs.has(tabId)) return;
+  if (change.url === undefined && change.title === undefined && change.status === undefined) return;
+  emit("tab.updated", { tabId, url: tab.url || "", title: tab.title || "", status: tab.status || "" });
+});
+
+// ------------------------------------------------------------------ lifecycle
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (sender.id !== chrome.runtime.id) return;
+  if (msg.type === "getStatus") { reply({ status, lastError }); return; }
+  if (msg.type === "connect") { connect(); reply({}); return; }
+  if (msg.type === "disconnect") { if (ws) ws.close(1000); reply({}); return; }
+});
+
+chrome.alarms.create(RECONNECT_ALARM, { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === RECONNECT_ALARM) connect(); });
+chrome.runtime.onStartup.addListener(connect);
+chrome.runtime.onInstalled.addListener(connect);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && (changes.token || changes.port)) {
+    if (ws) ws.close(1000);
+    connect();
+  }
+});
+connect();

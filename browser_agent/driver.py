@@ -87,6 +87,70 @@ def _clean(s: str | None, limit: int = 300) -> str:
     return s[:limit]
 
 
+# ---------------------------------------------------------------------------
+# Shared with ext_driver.py (extension mode): page-side snippets and helpers.
+
+READER_JS = _READER_JS
+
+# el -> {tag, role, type, text}: what a click target is, for approval prompts.
+DESCRIBE_ELEMENT_JS = """el => {
+    const c = el.closest('a,button,[role],input,textarea,select,summary,label') || el;
+    const txt = (c.getAttribute('aria-label') || c.innerText || c.value || c.getAttribute('title') || '').replace(/\\s+/g,' ').trim();
+    return {tag: c.tagName.toLowerCase(), role: c.getAttribute('role') || '', type: c.getAttribute('type') || '', text: txt.slice(0, 80)};
+}"""
+
+FOCUSED_ELEMENT_JS = """() => {
+    const el = document.activeElement;
+    if (!el || el === document.body) return {tag: 'body', kind: '', name: ''};
+    const name = (el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || '').slice(0, 80);
+    return {tag: el.tagName.toLowerCase(), kind: el.getAttribute('type') || el.getAttribute('role') || '', name,
+            editable: el.isContentEditable};
+}"""
+
+PAGE_TEXT_JS = """() => {
+    const main = document.querySelector('main, article, [role=main]');
+    const t = main && main.innerText.trim().length > 500 ? main.innerText : document.body.innerText;
+    return t.replace(/\\n{3,}/g, '\\n\\n').trim();
+}"""
+
+
+def describe_info(info: dict | None) -> str:
+    if not info:
+        return "an unknown element"
+    kind = info["role"] or (f"{info['tag']}[{info['type']}]" if info["type"] else info["tag"])
+    return f'{kind} "{info["text"]}"'
+
+
+def rank_find_results(tree_text: str, query: str) -> str:
+    """Score read_page lines against a natural-language query; best 20 matches."""
+    words = [w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 1]
+    scored = []
+    for line in tree_text.splitlines():
+        if "[ref_" not in line:
+            continue
+        low = line.lower()
+        score = sum(2 if f'"{w}' in low or f" {w}" in low else 1 for w in words if w in low)
+        if score:
+            scored.append((score, line.strip()))
+    scored.sort(key=lambda s: -s[0])
+    if not scored:
+        return "No matching elements. Try read_page with filter='interactive', or a screenshot."
+    return "\n".join(line for _, line in scored[:20])
+
+
+def truncate_page_text(text: str) -> str:
+    if len(text) > PAGE_TEXT_MAX_CHARS:
+        text = text[:PAGE_TEXT_MAX_CHARS] + f"\n[Truncated at {PAGE_TEXT_MAX_CHARS} characters.]"
+    return text
+
+
+def read_page_note(text: str, truncated: bool) -> str:
+    if truncated:
+        text += (f"\n[Output truncated at {READ_PAGE_MAX_CHARS} characters. Use a smaller depth, "
+                 "filter='interactive', or a ref to read a subtree.]")
+    return text
+
+
 class PlaywrightBrowser(BetaAbstractBrowserToolset20260801):
     """A browser toolset driver backed by a persistent Playwright context."""
 
@@ -298,29 +362,13 @@ class PlaywrightBrowser(BetaAbstractBrowserToolset20260801):
                 handle = page.evaluate_handle("([x, y]) => document.elementFromPoint(x, y)", [target.x, target.y]).as_element()
             if handle is None:
                 return "an unknown element"
-            info = handle.evaluate(
-                """el => {
-                    const c = el.closest('a,button,[role],input,textarea,select,summary,label') || el;
-                    const txt = (c.getAttribute('aria-label') || c.innerText || c.value || c.getAttribute('title') || '').replace(/\\s+/g,' ').trim();
-                    return {tag: c.tagName.toLowerCase(), role: c.getAttribute('role') || '', type: c.getAttribute('type') || '', text: txt.slice(0, 80)};
-                }"""
-            )
-            kind = info["role"] or (f"{info['tag']}[{info['type']}]" if info["type"] else info["tag"])
-            return f'{kind} "{info["text"]}"'
+            return describe_info(handle.evaluate(DESCRIBE_ELEMENT_JS))
         except Exception:
             return "an unknown element"
 
     def focused_element(self, tab_id: str | None) -> dict:
         try:
-            return self._page(tab_id).evaluate(
-                """() => {
-                    const el = document.activeElement;
-                    if (!el || el === document.body) return {tag: 'body', kind: '', name: ''};
-                    const name = (el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || '').slice(0, 80);
-                    return {tag: el.tagName.toLowerCase(), kind: el.getAttribute('type') || el.getAttribute('role') || '', name,
-                            editable: el.isContentEditable};
-                }"""
-            )
+            return self._page(tab_id).evaluate(FOCUSED_ELEMENT_JS)
         except Exception:
             return {"tag": "unknown", "kind": "", "name": ""}
 
@@ -493,40 +541,16 @@ class PlaywrightBrowser(BetaAbstractBrowserToolset20260801):
         page = self._page(input.tab_id)
         depth = max(1, input.depth or 15)
         text, truncated = self._read(page, filter=input.filter, depth=depth, ref=input.ref)
-        if truncated:
-            text += f"\n[Output truncated at {READ_PAGE_MAX_CHARS} characters. Use a smaller depth, filter='interactive', or a ref to read a subtree.]"
-        return text
+        return read_page_note(text, truncated)
 
     def find(self, context, input) -> str:
         page = self._page(input.tab_id)
         text, _ = self._read(page, filter="all", depth=40, ref=None)
-        words = [w for w in re.findall(r"[a-z0-9]+", input.query.lower()) if len(w) > 1]
-        scored = []
-        for line in text.splitlines():
-            if "[ref_" not in line:
-                continue
-            low = line.lower()
-            score = sum(2 if f'"{w}' in low or f" {w}" in low else 1 for w in words if w in low)
-            if score:
-                scored.append((score, line.strip()))
-        scored.sort(key=lambda s: -s[0])
-        if not scored:
-            return "No matching elements. Try read_page with filter='interactive', or a screenshot."
-        return "\n".join(line for _, line in scored[:20])
+        return rank_find_results(text, input.query)
 
     def get_page_text(self, context, input) -> str:
         page = self._page(input.tab_id)
-        text = self._eval(
-            page,
-            """() => {
-                const main = document.querySelector('main, article, [role=main]');
-                const t = main && main.innerText.trim().length > 500 ? main.innerText : document.body.innerText;
-                return t.replace(/\\n{3,}/g, '\\n\\n').trim();
-            }"""
-        )
-        if len(text) > PAGE_TEXT_MAX_CHARS:
-            text = text[:PAGE_TEXT_MAX_CHARS] + f"\n[Truncated at {PAGE_TEXT_MAX_CHARS} characters.]"
-        return text
+        return truncate_page_text(self._eval(page, PAGE_TEXT_JS))
 
     # ---------------------------------------------------------------- forms
 
