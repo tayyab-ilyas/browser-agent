@@ -219,10 +219,14 @@ class ExtensionBrowser(BetaAbstractBrowserToolset20260801):
             return
         if ev == "tab.created":
             with self._lock:
-                self._tabs[tab] = {"url": msg.get("url") or "", "title": "", "status": "loading", "main_frame": None}
+                # A popup's first navigation can start before the extension enables Fetch,
+                # so the guard may never see it: check its URL here until it passes once.
+                self._tabs[tab] = {"url": msg.get("url") or "", "title": "", "status": "loading",
+                                   "main_frame": None, "unchecked": True}
                 self._loaded[tab] = threading.Event()
                 self._changes.append({"type": "tab_opened", "tab_id": f"tab-{tab}"})
                 self._active = tab  # popups and target=_blank links take focus
+            self._check_popup(tab, msg.get("url") or "")
             return
         if ev == "tab.removed":
             with self._lock:
@@ -235,9 +239,27 @@ class ExtensionBrowser(BetaAbstractBrowserToolset20260801):
                     for k in ("url", "title", "status"):
                         if msg.get(k) is not None:
                             info[k] = msg[k]
+            self._check_popup(tab, msg.get("url") or "")
             return
         if ev == "cdp.event":
             self._on_cdp_event(tab, msg.get("method"), msg.get("params") or {})
+
+    def _check_popup(self, tab: int, url: str) -> None:
+        """Close a new popup whose first URL the policy refuses (it may have loaded unguarded)."""
+        with self._lock:
+            info = self._tabs.get(tab)
+            if info is None or not info.get("unchecked") or not url or url == "about:blank":
+                return
+            if is_allowed_url(url, self.allowed_domains):
+                info["unchecked"] = False
+                return
+            self._forget(tab)
+            self._changes.append(BetaNavigationRefused())
+        self._log(f"closed a popup that opened {_clean(url, 200)} (not allowed)")
+        try:
+            self.bridge.request("tabs.close", tabId=tab, timeout=10)
+        except (BridgeError, BridgeClosed):
+            pass
 
     def _forget(self, tab: int | None) -> None:
         self._tabs.pop(tab, None)
