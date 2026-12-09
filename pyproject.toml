@@ -19,3 +19,6 @@ browser-agent = "browser_agent.cli:main"
 
 [tool.setuptools]
 packages = ["browser_agent"]
+
+[tool.setuptools.package-data]
+browser_agent = ["*.js"]
