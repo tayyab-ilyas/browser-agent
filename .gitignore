@@ -14,3 +14,7 @@ runs/
 
 # Secrets
 .env
+
+# Website: design-kit working folder and screenshots
+website/.taste-skill/
+website/shots/
