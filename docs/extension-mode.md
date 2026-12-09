@@ -83,7 +83,7 @@ The server replies `{"op": "welcome"}` or closes with code 4001.
 | op | args | result |
 |---|---|---|
 | `ping` | none | `{}` |
-| `tabs.create` | `url`, `active` (bool) | `{tabId}`. Creates the tab in the `browser-agent` group (creating the group if needed), attaches the debugger, enables `Page`, `Runtime` and `Fetch` (Document requests only). |
+| `tabs.create` | `url`, `active` (bool) | `{tabId}`. Opens `about:blank` in the `browser-agent` group (creating the group if needed), attaches the debugger, enables `Page`, `Runtime` and `Fetch` (Document requests only), then starts navigating to `url` **without awaiting** `Page.navigate` and replies `{tabId}` immediately. The first load therefore arrives as a `Fetch.requestPaused` that the CLI must answer; awaiting it would deadlock. |
 | `tabs.list` | none | `{tabs: [{tabId, url, title, active}]}`, agent tabs only |
 | `tabs.activate` | `tabId` | `{}`. Focuses the tab and its window. |
 | `tabs.close` | `tabId` | `{}` |
@@ -93,13 +93,16 @@ The server replies `{"op": "welcome"}` or closes with code 4001.
 The extension refuses `cdp` methods outside an allowlist: `Page.*`, `Runtime.evaluate`,
 `Runtime.callFunctionOn`, `Input.*`, `DOM.*`, `Fetch.continueRequest`,
 `Fetch.failRequest`, `Emulation.setFocusEmulationEnabled`. This blocks
-`Network.getAllCookies`, `Storage.*` and similar.
+`Network.getAllCookies`, `Storage.*`, `Target.*` and similar. Within the
+allowlist, `DOM.setFileInputFiles` (local file upload) and
+`Page.setDownloadBehavior` (disk writes) are also refused; Playwright mode
+can't do either.
 
 ### Events (extension -> CLI)
 
 | event | fields |
 |---|---|
-| `tab.created` | `tabId`, `openerTabId`, `url`. Only for popups from agent tabs, which the extension auto-groups and attaches. |
+| `tab.created` | `tabId`, `openerTabId`, `url`. Only for popups from agent tabs, which the extension auto-groups and attaches. `url` is often `""` for `window.open` popups (`pendingUrl` isn't set yet), so the CLI must take the URL from `tab.updated` or `Fetch.requestPaused`, never from this event. |
 | `tab.removed` | `tabId` |
 | `tab.updated` | `tabId`, `url`, `title`, `status` |
 | `cdp.event` | `tabId`, `method`, `params`. Forwards `Page.javascriptDialogOpening`, `Page.loadEventFired`, `Page.frameNavigated`, `Fetch.requestPaused`. |
