@@ -172,7 +172,9 @@ class PlaywrightBrowser(BetaAbstractBrowserToolset20260801):
         return [p for p in self.context.pages if not p.is_closed() and id(p) in self._tab_ids]
 
     def _page(self, tab_id: str | None) -> Page:
-        if tab_id is None:
+        if tab_id is not None:
+            tab_id = tab_id.strip()
+        if not tab_id:  # None, "" or " ": models sometimes send a blank id for "the current tab"
             if self._active is None or self._active.is_closed():
                 pages = self._pages()
                 if not pages:
@@ -212,7 +214,13 @@ class PlaywrightBrowser(BetaAbstractBrowserToolset20260801):
     def _guard(self, route) -> None:
         req = route.request
         # Only top-level navigations are checked; subresources go through.
-        if req.is_navigation_request() and req.frame.parent_frame is None:
+        top_level = False
+        if req.is_navigation_request():
+            try:
+                top_level = req.frame.parent_frame is None
+            except PlaywrightError:  # a popup's first navigation has no frame yet: it's top-level
+                top_level = True
+        if top_level:
             if not is_allowed_url(req.url, self.allowed_domains):
                 self._changes.append(BetaNavigationRefused())
                 self._log(f"blocked navigation to {req.url}")
