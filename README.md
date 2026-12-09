@@ -110,6 +110,81 @@ session. Later runs are already logged in.
 - Set `BROWSER_AGENT_HOME` to move `~/.browser-agent` somewhere else, or use
   `--profile` and `--runs-dir` to change each folder on its own.
 
+## Use your own Chrome (extension mode)
+
+By default, browser-agent drives a separate browser profile. Extension mode
+drives your everyday Chrome instead, where you're already signed in to your
+Google account and other sites.
+
+**Why it's needed:** since Chrome 136, Chrome refuses outside automation of
+your default profile. Google sign-in also often refuses to work in automated
+browsers. Extension mode avoids both problems with a small extension inside
+your normal Chrome. browser-agent talks to it over a local connection, so
+there's no second browser and no second profile.
+
+### Set it up (once)
+
+1. Run the setup command:
+
+   ```powershell
+   browser-agent --extension-setup
+   ```
+
+   It prints the folder to load the extension from (inside your
+   browser-agent install, ending in `browser_agent\extension`) and a pairing
+   token. The token is created the first time you run it and saved in
+   `~/.browser-agent/extension-token`. Keep it private.
+2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click
+   **Load unpacked**, and choose the folder the setup command printed.
+3. Click the browser-agent extension icon, paste the pairing token, and click
+   **Save**. Chrome remembers it, so you only do this once.
+
+To replace the token, run `browser-agent --extension-setup --new-token`, then
+paste the new token into the extension. The old token stops working.
+
+### Run a task
+
+```powershell
+browser-agent --browser extension "open github.com and read my notifications count"
+```
+
+Chrome must be running with the extension installed and paired. browser-agent
+waits up to 60 seconds for the extension to connect. To connect right away,
+click **Connect** in the extension's popup.
+
+- You don't need `--login` in this mode: the agent uses the sites you're
+  already signed in to. `--login` and `--headless` don't work with
+  `--browser extension` and exit with an error.
+- `--profile` is ignored, because the agent uses your own Chrome profile.
+- The extension connects on local port 47661. If something else uses that
+  port, pick another one with `--ext-port PORT` and set the same port in the
+  extension's popup.
+
+If the extension doesn't connect within 60 seconds, browser-agent lists what
+to check: Chrome is running, the extension is installed and enabled, it's
+paired, and it's using the same port.
+
+### What the agent can and can't touch
+
+- **Only its own tabs.** The agent works only in tabs it opens itself, kept in
+  a tab group named `browser-agent`. Pop-ups opened from those tabs join the
+  group. Your other tabs are never listed, read or closed.
+- **You'll see a debugging bar.** While the agent is working, Chrome shows
+  "browser-agent started debugging this browser" at the top of the window.
+  Click **Cancel** on that bar to stop the run immediately. The terminal shows
+  "Stopped: you cancelled debugging in Chrome."
+- **The same safety rules apply.** Approval prompts still appear in the
+  terminal, and the same addresses are blocked as in the default mode.
+- **No access to your cookies or storage.** The extension blocks the
+  browser commands that read cookies or site storage.
+- **Local only.** The connection accepts only your own machine and only the
+  paired extension. Anything without the right token is refused.
+- When a run ends, the agent lets go of its tabs but leaves them open in the
+  group, so you can see what it did.
+
+Because the agent acts as you on sites where you're signed in, read each
+approval prompt carefully in this mode.
+
 ## Safety and approvals
 
 The model can read pages and navigate on its own. Before a risky action, the
@@ -169,7 +244,10 @@ Many sites restrict or ban automated activity in their terms of service.
 | `--allow DOMAIN` | Only allow these domains, subdomains included. Repeatable. |
 | `--approve risky\|all\|none` | When to ask before acting. Default `risky`. |
 | `--headless` | Run without a visible window. |
-| `--browser chrome\|chromium\|msedge` | Which browser to drive. Default `chrome`, which falls back to bundled Chromium. |
+| `--browser chrome\|chromium\|msedge\|extension` | Which browser to drive. Default `chrome`, which falls back to bundled Chromium. `extension` drives your own signed-in Chrome; see [extension mode](#use-your-own-chrome-extension-mode). |
+| `--extension-setup` | Print the folder to load the Chrome extension from and its pairing token, then exit. |
+| `--new-token` | With `--extension-setup`: replace the pairing token. Paste the new one into the extension. |
+| `--ext-port PORT` | Local port for the extension connection. Default 47661. |
 | `--provider auto\|anthropic\|openai` | Which AI drives the browser. Default `auto`: Anthropic if its key is set, otherwise OpenAI. |
 | `--model MODEL` | Model ID. Default `claude-opus-5-5` for Anthropic, `gpt-6.2-astra` for OpenAI. |
 | `--effort low\|medium\|high\|xhigh\|max` | How hard the model thinks per step. Default `medium`. With OpenAI, `max` is sent as `xhigh`. |
