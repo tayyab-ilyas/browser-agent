@@ -174,6 +174,7 @@ Many sites restrict or ban automated activity in their terms of service.
 | `--model MODEL` | Model ID. Default `claude-opus-5-5` for Anthropic, `gpt-6.2-astra` for OpenAI. |
 | `--effort low\|medium\|high\|xhigh\|max` | How hard the model thinks per step. Default `medium`. With OpenAI, `max` is sent as `xhigh`. |
 | `--max-steps N` | Browser actions per task, 1 or more. Default 60. |
+| `--timeout SECONDS` | Seconds to wait for each model response before retrying, 1 or more. Default 120, with 2 retries. |
 | `--profile DIR` | Browser profile folder. Default `~/.browser-agent/profile`. |
 | `--runs-dir DIR` | Where logs and screenshots go. Default `~/.browser-agent/runs`. |
 | `--version` | Show the version. |
