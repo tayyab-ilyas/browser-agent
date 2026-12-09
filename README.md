@@ -177,6 +177,8 @@ paired, and it's using the same port.
   terminal, and the same addresses are blocked as in the default mode.
 - **No access to your cookies or storage.** The extension blocks the
   browser commands that read cookies or site storage.
+- **No file uploads or downloads.** The extension refuses to upload local
+  files or to change where downloads are saved.
 - **Local only.** The connection accepts only your own machine and only the
   paired extension. Anything without the right token is refused.
 - When a run ends, the agent lets go of its tabs but leaves them open in the
