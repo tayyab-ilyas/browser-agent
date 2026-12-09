@@ -7,9 +7,10 @@ browser-agent "star the repo anthropics/anthropic-sdk-python on GitHub"
 ```
 
 browser-agent passes your prompt to Claude through the Anthropic Python SDK's
-browser toolset (beta). A Playwright driver carries out Claude's actions in a
-visible Chrome window, so you can watch each step. Before anything
-consequential, it stops and asks you to approve.
+browser toolset (beta), or to an OpenAI model if you prefer. A Playwright
+driver carries out the model's actions in a visible Chrome window, so you can
+watch each step. Before anything consequential, it stops and asks you to
+approve.
 
 ## Install
 
@@ -28,20 +29,41 @@ python -m playwright install chromium
 
 ## Authentication
 
-browser-agent calls the Anthropic API and needs an API key. Set
-`ANTHROPIC_API_KEY` in your environment:
+browser-agent works with Anthropic (Claude) or OpenAI. You need an API key for
+at least one of them:
 
 ```powershell
 $env:ANTHROPIC_API_KEY = "sk-ant-..."     # PowerShell
+$env:OPENAI_API_KEY = "sk-..."
+
 export ANTHROPIC_API_KEY="sk-ant-..."     # bash/zsh
+export OPENAI_API_KEY="sk-..."
 ```
 
-Or put the line `ANTHROPIC_API_KEY=sk-ant-...` in a `.env` file. browser-agent
-reads `.env` from the current folder and from `~/.browser-agent/.env`. Never
-commit a `.env` file.
+Or put these lines in a `.env` file. browser-agent reads `.env` from the
+current folder and from `~/.browser-agent/.env`. Never commit a `.env` file.
 
 If you have Anthropic's `ant` CLI installed, you can sign in with
-`ant auth login` instead.
+`ant auth login` instead of setting `ANTHROPIC_API_KEY`.
+
+### Choosing a provider
+
+`--provider` picks which AI drives the browser:
+
+- `auto` (default) uses Anthropic if `ANTHROPIC_API_KEY` (or
+  `ANTHROPIC_AUTH_TOKEN`) is set, and otherwise OpenAI if `OPENAI_API_KEY` is
+  set. If neither is set, it exits with a message saying so.
+- `anthropic` always uses Claude. The default model is `claude-opus-5-5`.
+- `openai` always uses OpenAI. The default model is `gpt-6.2-astra`.
+
+```powershell
+browser-agent --provider openai "open news.ycombinator.com and list the top 5 stories"
+```
+
+Both providers use the same browser driver, approval prompts and URL
+blocking. At startup, browser-agent prints which provider and model it's
+using, and where it's writing logs:
+`<provider> · <model> · logging to <dir>`.
 
 ## Usage
 
@@ -78,8 +100,8 @@ session. Later runs are already logged in.
 
 ## Safety and approvals
 
-Claude can read pages and navigate on its own. Before a risky action, the
-terminal shows what Claude wants to do and asks:
+The model can read pages and navigate on its own. Before a risky action, the
+terminal shows what the model wants to do and asks:
 
 ```
 ⚠  <reason>
@@ -136,8 +158,9 @@ Many sites restrict or ban automated activity in their terms of service.
 | `--approve risky\|all\|none` | When to ask before acting. Default `risky`. |
 | `--headless` | Run without a visible window. |
 | `--browser chrome\|chromium\|msedge` | Which browser to drive. Default `chrome`, which falls back to bundled Chromium. |
-| `--model MODEL` | Claude model. Default `claude-opus-5-5`. |
-| `--effort low\|medium\|high\|xhigh\|max` | How hard Claude thinks per step. Default `medium`. |
+| `--provider auto\|anthropic\|openai` | Which AI drives the browser. Default `auto`: Anthropic if its key is set, otherwise OpenAI. |
+| `--model MODEL` | Model ID. Default `claude-opus-5-5` for Anthropic, `gpt-6.2-astra` for OpenAI. |
+| `--effort low\|medium\|high\|xhigh\|max` | How hard the model thinks per step. Default `medium`. With OpenAI, `max` is sent as `xhigh`. |
 | `--max-steps N` | Browser actions per task. Default 60. |
 | `--profile DIR` | Browser profile folder. Default `~/.browser-agent/profile`. |
 | `--runs-dir DIR` | Where logs and screenshots go. Default `~/.browser-agent/runs`. |
@@ -146,6 +169,7 @@ Many sites restrict or ban automated activity in their terms of service.
 | Environment variable | What it does |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Your Anthropic API key. |
+| `OPENAI_API_KEY` | Your OpenAI API key. |
 | `BROWSER_AGENT_HOME` | Base folder for the profile and runs. Default `~/.browser-agent`. |
 
 ## License
