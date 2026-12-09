@@ -59,7 +59,19 @@ def _make_client(provider: str):
             return None
     import anthropic
 
-    return anthropic.Anthropic()  # credentials (env, `ant auth login` profile) resolve on first request
+    # The client only resolves credentials on its first request, which is after Chrome has
+    # opened. Run the SDK's own lookup (env vars, ANTHROPIC_PROFILE, workload identity, the
+    # `ant auth login` profile on disk) now instead; it reads files only, no network.
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        from anthropic.lib.credentials import default_credentials
+
+        try:
+            if default_credentials() is None:
+                return None
+        except anthropic.AnthropicError as e:  # a profile the user set up is broken
+            print(f"\033[31mCould not load Anthropic credentials: {e}\033[0m")
+            return None
+    return anthropic.Anthropic()
 
 
 def _is_missing_credentials(e: Exception) -> bool:
