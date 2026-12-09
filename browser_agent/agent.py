@@ -70,7 +70,8 @@ def _summarize_input(name: str, data: dict) -> str:
     else:
         where = ""
     if name == "navigate":
-        return data.get("url", "")
+        url = data.get("url", "")
+        return url if len(url) <= 120 else url[:117] + "..."
     if name in ("type",):
         text = data.get("text", "")
         return repr(text if len(text) <= 60 else text[:60] + "...")

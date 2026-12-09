@@ -80,9 +80,13 @@ def _host_ok(host: str, allowed_domains: tuple[str, ...]) -> bool:
 _MALFORMED = re.compile(r"[\s\x00-\x1f\x7f\"<>{}|^`]")
 
 
+MAX_URL_LENGTH = 2048
+
+
 def _is_malformed(url: str) -> bool:
-    """Spaces, control characters or other characters that can't be in a single URL."""
-    return bool(_MALFORMED.search(url.strip()))
+    """Spaces, control characters or other characters that can't be in a single URL,
+    or a URL so long it's almost certainly a model glitch (runaway repetition)."""
+    return len(url) > MAX_URL_LENGTH or bool(_MALFORMED.search(url.strip()))
 
 
 def is_allowed_url(url: str, allowed_domains: tuple[str, ...] = ()) -> bool:

@@ -48,13 +48,17 @@ _NO_KEY = {
 }
 
 
-def _make_client(provider: str):
-    """Build the API client before the browser opens, so missing keys fail fast and cleanly."""
+def _make_client(provider: str, timeout: float = 120.0):
+    """Build the API client before the browser opens, so missing keys fail fast and cleanly.
+
+    `timeout` is per request, in seconds. Both SDKs default to 10 minutes, so a stalled call
+    could sit silently for half an hour across retries; this keeps a stall visible.
+    """
     if provider == "openai":
         import openai
 
         try:
-            return openai.OpenAI()
+            return openai.OpenAI(timeout=timeout, max_retries=2)
         except openai.OpenAIError:
             return None
     import anthropic
@@ -71,7 +75,7 @@ def _make_client(provider: str):
         except anthropic.AnthropicError as e:  # a profile the user set up is broken
             print(f"\033[31mCould not load Anthropic credentials: {e}\033[0m")
             return None
-    return anthropic.Anthropic()
+    return anthropic.Anthropic(timeout=timeout, max_retries=2)
 
 
 def _is_missing_credentials(e: Exception) -> bool:
@@ -116,7 +120,10 @@ def _report_api_error(e: Exception, provider: str) -> bool:
         msg = f"The {name} rejected the key. Check {key} (env var, ./.env or ~/.browser-agent/.env)."
     elif kind == "RateLimitError":
         msg = f"Rate limited or out of quota on the {name}. Wait a moment, or check your plan and billing."
-    elif kind == "APIConnectionError" or kind == "APITimeoutError":
+    elif kind == "APITimeoutError":
+        msg = (f"The {name} did not answer in time (after retries). Try again, or raise --timeout "
+               "if the model needs longer to think.")
+    elif kind == "APIConnectionError":
         msg = f"Could not reach the {name}. Check your connection."
     elif hasattr(e, "status_code"):
         msg = f"{name} error {getattr(e, 'status_code', '')}: {getattr(e, 'message', e)}"
@@ -158,6 +165,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], default="medium",
                    help="how hard the model thinks per step (default: medium)")
     p.add_argument("--max-steps", type=_positive_int, default=60, help="browser actions per task (default: 60)")
+    p.add_argument("--timeout", type=_positive_int, default=120,
+                   help="seconds to wait for each model response before retrying (default: 120; 2 retries)")
     p.add_argument("--runs-dir", type=Path, default=None, help="where logs and screenshots go (default: ~/.browser-agent/runs)")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
@@ -198,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
               "(in your environment, ./.env or ~/.browser-agent/.env). If you signed in with "
               "`ant auth login`, add --provider anthropic.\033[0m")
         return 1
-    client = _make_client(provider)
+    client = _make_client(provider, timeout=args.timeout)
     if client is None:
         print(f"\033[31m{_NO_KEY[provider]}\033[0m")
         return 1
