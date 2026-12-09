@@ -7,10 +7,15 @@ import os
 import sys
 from pathlib import Path
 
+from anthropic.tools import ToolsetUsageError
+
 from . import __version__
 from .agent import MODEL, Agent, RunLog
 from .openai_agent import OPENAI_MODEL
 from .policy import Approver, make_url_policy
+
+DEFAULT_EXT_PORT = 47661
+EXT_CONNECT_WAIT = 60
 
 # One home for the login profile and run logs, so logins work from any folder.
 DEFAULT_HOME = Path(os.environ.get("BROWSER_AGENT_HOME", Path.home() / ".browser-agent"))
@@ -133,6 +138,64 @@ def _report_api_error(e: Exception, provider: str) -> bool:
     return True
 
 
+def _extension_dir() -> Path:
+    return Path(__file__).resolve().parent / "extension"
+
+
+def _extension_setup(token_path: Path, *, regenerate: bool, port: int) -> int:
+    from .bridge import load_or_create_token
+
+    existed = token_path.is_file()
+    token = load_or_create_token(token_path, regenerate=regenerate)
+    folder = _extension_dir()
+    print("Set up the browser-agent Chrome extension (once):")
+    print("  1. Open chrome://extensions and turn on Developer mode (top right).")
+    print("  2. Click \"Load unpacked\" and choose this folder:")
+    print(f"       {folder}")
+    if not (folder / "manifest.json").is_file():
+        print("     \033[33m(manifest.json is missing there; reinstall browser-agent)\033[0m")
+    print("  3. Click the browser-agent icon, paste this pairing token and click Save:")
+    print(f"       {token}")
+    if regenerate and existed:
+        print("     \033[33mThis is a NEW token: paste it into the extension again; the old one no longer works.\033[0m")
+    print(f"  4. Run tasks with:  browser-agent --browser extension \"your task\"")
+    if port != DEFAULT_EXT_PORT:
+        print(f"     (and --ext-port {port}; set the same port in the extension)")
+    print(f"Token file: {token_path}  (keep it private; --extension-setup --new-token replaces it)")
+    return 0
+
+
+def _connect_extension(token_path: Path, port: int, allowed: tuple[str, ...], log, **options):
+    """Start the local bridge and wait for the extension. Returns an ExtensionBrowser or None."""
+    from .bridge import Bridge, load_or_create_token
+    from .ext_driver import ExtensionBrowser
+
+    if not token_path.is_file():
+        print("\033[31mThe extension isn't paired yet. Run `browser-agent --extension-setup` first.\033[0m")
+        return None
+    bridge = Bridge(load_or_create_token(token_path), port, on_log=log)
+    try:
+        bridge.start()
+    except OSError:
+        print(f"\033[31mPort {port} on 127.0.0.1 is in use (is another browser-agent running?). "
+              "Close it, or pick another port with --ext-port (and set it in the extension).\033[0m")
+        return None
+    print(f"Waiting for the browser-agent extension on 127.0.0.1:{port} (up to {EXT_CONNECT_WAIT} s)... "
+          "Make sure Chrome is open; click the extension's Connect button to connect right away.")
+    try:
+        connected = bridge.wait_connected(EXT_CONNECT_WAIT)
+    except KeyboardInterrupt:
+        connected = False
+    if not connected:
+        bridge.close()
+        print("\033[31mThe extension didn't connect. Check that:\n"
+              "  - Chrome is running and the browser-agent extension is installed and enabled\n"
+              "  - it's paired: run `browser-agent --extension-setup` and paste the token into the extension\n"
+              f"  - the extension uses port {port}\033[0m")
+        return None
+    return ExtensionBrowser(bridge, allowed_domains=allowed, on_event=log, **options)
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="browser-agent",
@@ -155,8 +218,15 @@ def _parser() -> argparse.ArgumentParser:
                    help="when to ask before acting: risky (default) = typing, submitting, "
                         "posting, deleting, paying; all = every action; none = never ask")
     p.add_argument("--headless", action="store_true", help="run without a visible window")
-    p.add_argument("--browser", choices=["chrome", "chromium", "msedge"], default="chrome",
-                   help="which browser to drive (default: chrome, falls back to chromium)")
+    p.add_argument("--browser", choices=["chrome", "chromium", "msedge", "extension"], default="chrome",
+                   help="which browser to drive (default: chrome, falls back to chromium). "
+                        "extension = your own signed-in Chrome, through the browser-agent extension")
+    p.add_argument("--ext-port", type=_positive_int, default=DEFAULT_EXT_PORT,
+                   help=f"local port for the extension bridge (default: {DEFAULT_EXT_PORT})")
+    p.add_argument("--extension-setup", action="store_true",
+                   help="print the folder to load the Chrome extension from and its pairing token, then exit")
+    p.add_argument("--new-token", action="store_true",
+                   help="with --extension-setup: replace the pairing token (re-pair the extension afterwards)")
     p.add_argument("--provider", choices=["auto", "anthropic", "openai"], default="auto",
                    help="which AI drives the browser (default: auto = Anthropic if ANTHROPIC_API_KEY "
                         "is set, otherwise OpenAI if OPENAI_API_KEY is set)")
@@ -183,6 +253,21 @@ def main(argv: list[str] | None = None) -> int:
     runs_dir = (args.runs_dir or DEFAULT_HOME / "runs").resolve()
     allowed = tuple(d.lower().strip().lstrip(".") for d in args.allow if d.strip())
     channel = None if args.browser == "chromium" else args.browser
+
+    token_path = DEFAULT_HOME / "extension-token"
+    if args.extension_setup:
+        return _extension_setup(token_path, regenerate=args.new_token, port=args.ext_port)
+    use_extension = args.browser == "extension"
+    if use_extension:
+        if args.login:
+            print("\033[31m--login isn't needed with --browser extension: it uses your own Chrome, "
+                  "where you're already signed in.\033[0m")
+            return 1
+        if args.headless:
+            print("\033[31m--headless doesn't apply to --browser extension: it works in your visible Chrome.\033[0m")
+            return 1
+        if args.profile:
+            print("\033[33mNote: --profile is ignored with --browser extension (it uses your own Chrome profile).\033[0m")
 
     # Imported late so --help works even if Playwright isn't set up yet.
     from .driver import PlaywrightBrowser
@@ -215,11 +300,17 @@ def main(argv: list[str] | None = None) -> int:
     approver = Approver(mode=args.approve)
     if args.approve == "none":
         print("\033[33mWarning: --approve none lets the agent type, post and click anything without asking.\033[0m")
-    browser = PlaywrightBrowser(
-        profile_dir=profile, headless=args.headless, channel=channel, allowed_domains=allowed,
-        on_event=lambda m: print(f"\033[2m{m}\033[0m"),
-        url_policy=make_url_policy(allowed), confirm=approver,
-    )
+    dim = lambda m: print(f"\033[2m{m}\033[0m")  # noqa: E731
+    if use_extension:
+        browser = _connect_extension(token_path, args.ext_port, allowed, dim,
+                                     url_policy=make_url_policy(allowed), confirm=approver)
+        if browser is None:
+            return 1
+    else:
+        browser = PlaywrightBrowser(
+            profile_dir=profile, headless=args.headless, channel=channel, allowed_domains=allowed,
+            on_event=dim, url_policy=make_url_policy(allowed), confirm=approver,
+        )
     approver.driver = browser
     log = RunLog(runs_dir)
     if provider == "openai":
@@ -244,6 +335,9 @@ def main(argv: list[str] | None = None) -> int:
                     break
             try:
                 answer = agent.run(task)
+            except ToolsetUsageError as e:  # e.g. debugging cancelled in Chrome, extension gone
+                print(f"\n\033[33m{e}\033[0m")
+                break
             except Exception as e:  # noqa: BLE001 - API errors from either SDK
                 if not _report_api_error(e, provider):
                     raise
