@@ -44,7 +44,8 @@ Or put these lines in a `.env` file. browser-agent reads `.env` from the
 current folder and from `~/.browser-agent/.env`. Never commit a `.env` file.
 
 If you have Anthropic's `ant` CLI installed, you can sign in with
-`ant auth login` instead of setting `ANTHROPIC_API_KEY`.
+`ant auth login` instead of setting `ANTHROPIC_API_KEY`. Then pass
+`--provider anthropic`, because `auto` only looks at the environment variables.
 
 ### Choosing a provider
 
@@ -161,7 +162,7 @@ Many sites restrict or ban automated activity in their terms of service.
 | `--provider auto\|anthropic\|openai` | Which AI drives the browser. Default `auto`: Anthropic if its key is set, otherwise OpenAI. |
 | `--model MODEL` | Model ID. Default `claude-opus-5-5` for Anthropic, `gpt-6.2-astra` for OpenAI. |
 | `--effort low\|medium\|high\|xhigh\|max` | How hard the model thinks per step. Default `medium`. With OpenAI, `max` is sent as `xhigh`. |
-| `--max-steps N` | Browser actions per task. Default 60. |
+| `--max-steps N` | Browser actions per task, 1 or more. Default 60. |
 | `--profile DIR` | Browser profile folder. Default `~/.browser-agent/profile`. |
 | `--runs-dir DIR` | Where logs and screenshots go. Default `~/.browser-agent/runs`. |
 | `--version` | Show the version. |

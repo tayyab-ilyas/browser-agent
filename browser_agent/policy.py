@@ -29,16 +29,49 @@ def normalize_url(url: str) -> str:
     return url
 
 
+def _parse_ipv4_number(part: str) -> int | None:
+    """One dotted part, as browsers read it: 0x.. is hex, a leading 0 is octal, else decimal."""
+    try:
+        if part[:2] in ("0x", "0X"):
+            return int(part[2:] or "0", 16)
+        if len(part) > 1 and part.startswith("0"):
+            return int(part[1:], 8)
+        return int(part, 10)
+    except ValueError:
+        return None
+
+
+def _browser_ipv4(host: str) -> ipaddress.IPv4Address | None:
+    """Parse the shorthand IPv4 forms Chrome accepts (WHATWG URL host parser):
+    2130706433, 0x7f000001, 0177.0.0.1, 127.1, 0x7f.1 all mean 127.0.0.1."""
+    parts = host.split(".")
+    if parts and parts[-1] == "":
+        parts.pop()
+    if not parts or len(parts) > 4 or not parts[-1] or not re.fullmatch(r"0[xX][0-9a-fA-F]*|\d+", parts[-1]):
+        return None  # the last part isn't a number, so this is a hostname
+    nums = [_parse_ipv4_number(p) for p in parts]
+    if any(n is None for n in nums) or any(n > 255 for n in nums[:-1]):
+        return None
+    if nums[-1] >= 256 ** (5 - len(nums)):
+        return None
+    value = nums[-1]
+    for i, n in enumerate(nums[:-1]):
+        value += n << (8 * (3 - i))
+    return ipaddress.IPv4Address(value)
+
+
 def _host_ok(host: str, allowed_domains: tuple[str, ...]) -> bool:
     host = host.lower().rstrip(".")
     if not host or host in _LOCAL_NAMES or host.endswith(".localhost") or host.endswith(".local"):
         return False
     try:
         ip = ipaddress.ip_address(host.strip("[]"))
-        if not ip.is_global:  # loopback, private, link-local (169.254.x.x), reserved...
-            return False
     except ValueError:
-        pass
+        ip = _browser_ipv4(host)
+        if ip is None and re.fullmatch(r"[0-9a-fx.]+", host) and re.search(r"\d", host.rsplit(".", 1)[-1]):
+            return False  # numeric-looking but unparseable: browsers reject it, so do we
+    if ip is not None and not ip.is_global:  # loopback, private, link-local (169.254.x.x), reserved...
+        return False
     if allowed_domains:
         return any(host == d or host.endswith("." + d) for d in allowed_domains)
     return True
@@ -82,7 +115,7 @@ RISKY_WORDS = re.compile(
     r"discard|archive|close|merge|approve|confirm|accept|agree|buy|purchase|pay|checkout|"
     r"order|subscribe|unsubscribe|follow|unfollow|join|leave|invite|transfer|withdraw|"
     r"upload|sign\s?up|register|log\s?out|sign\s?out|deactivate|ban|block|report|vote|"
-    r"upvote|downvote|star|fork|apply|book|reserve|donate|install|authorize|grant|update)\b",
+    r"upvote|downvote|star|unstar|fork|apply|book|reserve|donate|install|authorize|grant|update)\b",
     re.IGNORECASE,
 )
 

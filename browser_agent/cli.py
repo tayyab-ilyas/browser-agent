@@ -40,8 +40,44 @@ def _pick_provider(choice: str) -> str | None:
     return None
 
 
+_NO_KEY = {
+    "anthropic": "No Anthropic credentials found. Set ANTHROPIC_API_KEY (in your environment, "
+                 "./.env or ~/.browser-agent/.env), or run `ant auth login`.",
+    "openai": "No OpenAI API key found. Set OPENAI_API_KEY (in your environment, "
+              "./.env or ~/.browser-agent/.env).",
+}
+
+
+def _make_client(provider: str):
+    """Build the API client before the browser opens, so missing keys fail fast and cleanly."""
+    if provider == "openai":
+        import openai
+
+        try:
+            return openai.OpenAI()
+        except openai.OpenAIError:
+            return None
+    import anthropic
+
+    return anthropic.Anthropic()  # credentials (env, `ant auth login` profile) resolve on first request
+
+
+def _is_missing_credentials(e: Exception) -> bool:
+    return isinstance(e, TypeError) and "Could not resolve authentication method" in str(e)
+
+
+def _positive_int(value: str) -> int:
+    n = int(value)
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, not {n}")
+    return n
+
+
 def _report_api_error(e: Exception, provider: str) -> bool:
     """Print a friendly message for API errors from the Anthropic or OpenAI SDK."""
+    if _is_missing_credentials(e):
+        print(f"\033[31m{_NO_KEY[provider]}\033[0m")
+        return True
     root = type(e).__module__.split(".")[0]
     if root not in ("anthropic", "openai"):
         return False
@@ -93,7 +129,7 @@ def _parser() -> argparse.ArgumentParser:
                    help=f"model id (default: {MODEL} for anthropic, {OPENAI_MODEL} for openai)")
     p.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], default="medium",
                    help="how hard the model thinks per step (default: medium)")
-    p.add_argument("--max-steps", type=int, default=60, help="browser actions per task (default: 60)")
+    p.add_argument("--max-steps", type=_positive_int, default=60, help="browser actions per task (default: 60)")
     p.add_argument("--runs-dir", type=Path, default=None, help="where logs and screenshots go (default: ~/.browser-agent/runs)")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
@@ -131,7 +167,12 @@ def main(argv: list[str] | None = None) -> int:
     provider = _pick_provider(args.provider)
     if provider is None:
         print("\033[31mNo API key found. Set ANTHROPIC_API_KEY or OPENAI_API_KEY "
-              "(in your environment, ./.env or ~/.browser-agent/.env), or run `ant auth login`.\033[0m")
+              "(in your environment, ./.env or ~/.browser-agent/.env). If you signed in with "
+              "`ant auth login`, add --provider anthropic.\033[0m")
+        return 1
+    client = _make_client(provider)
+    if client is None:
+        print(f"\033[31m{_NO_KEY[provider]}\033[0m")
         return 1
 
     approver = Approver(mode=args.approve)
@@ -148,10 +189,10 @@ def main(argv: list[str] | None = None) -> int:
         from .openai_agent import OpenAIAgent
 
         agent = OpenAIAgent(browser, model=args.model or OPENAI_MODEL, effort=args.effort,
-                            max_steps=args.max_steps, run_log=log)
+                            max_steps=args.max_steps, run_log=log, client=client)
     else:
         agent = Agent(browser, model=args.model or MODEL, effort=args.effort,
-                      max_steps=args.max_steps, run_log=log)
+                      max_steps=args.max_steps, run_log=log, client=client)
     print(f"\033[2m{provider} · {agent.model} · logging to {log.dir}\033[0m")
 
     task = " ".join(args.task).strip()
@@ -169,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as e:  # noqa: BLE001 - API errors from either SDK
                 if not _report_api_error(e, provider):
                     raise
-                if type(e).__name__ == "AuthenticationError":
+                if type(e).__name__ == "AuthenticationError" or _is_missing_credentials(e):
                     return 1
             else:
                 print(f"\n\033[32m✓\033[0m {answer}")
