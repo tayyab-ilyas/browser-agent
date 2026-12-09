@@ -27,6 +27,17 @@ pip install -e .
 python -m playwright install chromium
 ```
 
+If something goes wrong on Windows:
+
+- **`python` is missing or opens the Microsoft Store:** create the environment
+  with `py -3 -m venv .venv` instead.
+- **Activation fails with "running scripts is disabled on this system":** run
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then activate
+  again. Or skip activation and run `.venv\Scripts\browser-agent` directly.
+
+Activation lasts only for the current terminal. In a new terminal, activate
+again or run `.venv\Scripts\browser-agent`.
+
 ## Authentication
 
 browser-agent works with Anthropic (Claude) or OpenAI. You need an API key for
