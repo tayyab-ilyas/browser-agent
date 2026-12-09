@@ -66,6 +66,22 @@ def _is_missing_credentials(e: Exception) -> bool:
     return isinstance(e, TypeError) and "Could not resolve authentication method" in str(e)
 
 
+def _stdin_is_terminal() -> bool:
+    """True only for a real console. On Windows, isatty() is also True for NUL (`< /dev/null`)."""
+    if not sys.stdin.isatty():
+        return False
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    import msvcrt
+
+    try:
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+        return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(ctypes.c_ulong())))
+    except (OSError, ValueError):
+        return False
+
+
 def _positive_int(value: str) -> int:
     n = int(value)
     if n < 1:
@@ -215,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"\n\033[32m✓\033[0m {answer}")
             if args.task:  # one-shot mode: ask for follow-ups only if run interactively
-                if not sys.stdin.isatty():
+                if not _stdin_is_terminal():
                     break
                 args.task = []
             task = ""

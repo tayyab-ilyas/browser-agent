@@ -77,11 +77,19 @@ def _host_ok(host: str, allowed_domains: tuple[str, ...]) -> bool:
     return True
 
 
+_MALFORMED = re.compile(r"[\s\x00-\x1f\x7f\"<>{}|^`]")
+
+
+def _is_malformed(url: str) -> bool:
+    """Spaces, control characters or other characters that can't be in a single URL."""
+    return bool(_MALFORMED.search(url.strip()))
+
+
 def is_allowed_url(url: str, allowed_domains: tuple[str, ...] = ()) -> bool:
     """Only http(s) to public hosts (and about:blank). Optionally only allowlisted domains."""
     if url.lower() == "about:blank":
         return True
-    if re.search(r"[\s\x00-\x1f\x7f\"<>{}|^`]", url.strip()):  # malformed: not a single URL
+    if _is_malformed(url):
         return False
     try:
         parts = urlsplit(normalize_url(url).replace("\\", "/"))
@@ -93,6 +101,9 @@ def is_allowed_url(url: str, allowed_domains: tuple[str, ...] = ()) -> bool:
 def make_url_policy(allowed_domains: tuple[str, ...]) -> Callable[[BetaURLContext, str], None]:
     def url_policy(context: BetaURLContext, url: str) -> None:
         if not is_allowed_url(url, allowed_domains):
+            if _is_malformed(url):
+                raise ToolError(f"Blocked: {url!r} is not a valid URL (it contains spaces or "
+                                "characters a URL can't have). Check it and try again.")
             if allowed_domains:
                 raise ToolError(f"Blocked: {url} is not on the allowed domains ({', '.join(allowed_domains)}).")
             raise ToolError(f"Blocked: {url} is not a public http(s) URL.")
