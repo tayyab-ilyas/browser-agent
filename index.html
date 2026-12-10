@@ -87,13 +87,15 @@
   /* the name is 13 characters: set it so it spans the wrap without running past it */
   @media (min-width: 1024px) and (max-width: 1279px) { #install .frame--split { --ratio: 110%; } }
   .close__word { font-size: clamp(32px, 10.6vw, 152px); }
-  @media (max-width: 639px) { #features .panel { --p-h: 260px; } }
+  /* phone: both panels stand tall enough that the two cards fill the section's two screens */
+  @media (max-width: 639px) { #features .panel { --p-h: 620px; } #features .panel:has(.ui-checks) { min-height: 620px; } }
 </style>
 <style>
   /* phone: the checklist, install and --help panels grow to fit instead of being cut off at the bottom */
   @media (max-width: 639px) {
     #features { --hm: 2; }   /* the grown checklist panel makes this section two phone screens */
     #tasks { --hm: 2; }      /* four example runs on a phone (two screens) */
+    #ext-setup { --hm: 2; }  /* the setup words and both screenshots stacked: two phone screens */
     #features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split { min-height: 0; }
     #install .frame--split::before, #faq .frame--split::before { display: none; }
     :is(#features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split) > .stage { position: relative; inset: auto; padding: 24px 16px; }
@@ -125,12 +127,19 @@
     .run__steps { margin: 8px 0; }
   }
   .own__list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s-2); }
+  /* extension mode closes the tasks' second screen: its words beside its setup commands */
+  .own { margin-top: var(--s-8, 96px); }
+  .own h3 { margin: 0; font-size: 18px; line-height: 1.3; }
+  .own p { margin: 0; }
+  .own__code > .ui-code { width: 100%; max-width: none; }
+  .own__code .ui-code__ln { white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* real screenshots of the extension: installed, then paired and connected */
+  .own__shot { margin: 0; }
+  #ext-setup .t-lead code { white-space: nowrap; }
+  .own__shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: #fff; }
+  .own__shot--popup img { max-width: 328px; }
   @media (max-width: 639px) {
     .tasks > .task--desk { display: none; }   /* the HN run is the hero's; the Star approval repeats the form's */
-    #own-chrome .frame--split { min-height: 0; }
-    #own-chrome .frame--split::before { display: none; }
-    #own-chrome .frame--split > .stage { position: relative; inset: auto; padding: 24px 16px; }
-    #own-chrome .frame--split > .stage > .at-rise { position: relative; inset: auto; }
   }
 </style>
 </head>
@@ -215,7 +224,7 @@
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent summarize the top 5 stories on news.ycombinator.com"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "summarize the top 5 stories on news.ycombinator.com"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">news.ycombinator.com</span></li><li><span class="run__tool">get_page_text</span><span class="run__arg">front page</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>Five stories, one line each, with links</span></p></div>
         </article>
         <article class="task span-4">
-          <h3>Triage your GitHub notifications</h3>
+          <h3>GitHub notifications, read in your Chrome</h3>
           <p>Runs in your own signed-in Chrome, so it sees your inbox.</p>
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent --browser extension list my GitHub notifications that mention me"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent --browser extension "list my GitHub notifications that mention me"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">github.com/notifications</span></li><li><span class="run__tool">find</span><span class="run__arg">threads that mention you</span></li><li><span class="run__tool">get_page_text</span><span class="run__arg">each thread</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>The threads that mention you, newest first</span></p></div>
         </article>
@@ -229,7 +238,7 @@
       <div class="group">
         <div class="grid tasks">
         <article class="task span-4">
-          <h3>RSVP form, held at Submit</h3>
+          <h3>An RSVP form in 3 steps, held at Submit</h3>
           <p>Types the fields, then stops before the click that sends it.</p>
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent fill in the RSVP form on this page with my name and email, then submit"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "fill in the RSVP form on this page with my name and email, then submit"</code></p><ol class="run__steps"><li><span class="run__tool">read_page</span><span class="run__arg">form fields</span></li><li><span class="run__tool">type</span><span class="run__arg">Name, after Proceed? y</span></li><li><span class="run__tool">type</span><span class="run__arg">Email, after Proceed? y</span></li></ol><p class="run__end run__end--ask"><span class="run__warn" aria-hidden="true">!</span><span>Click button "Submit"? <b>Proceed? [y/N]</b></span></p></div>
         </article>
@@ -239,11 +248,57 @@
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent --browser extension when does my latest Amazon order arrive?"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent --browser extension "when does my latest Amazon order arrive?"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">amazon.com/your-orders</span></li><li><span class="run__tool">find</span><span class="run__arg">latest order</span></li><li><span class="run__tool">get_page_text</span><span class="run__arg">delivery status</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>The delivery date the order page shows</span></p></div>
         </article>
         <article class="task task--desk span-4">
-          <h3>GitHub star, after a y</h3>
+          <h3>A GitHub star in 2 steps, after your y</h3>
           <p>A click with a real effect, so the terminal asks first.</p>
           <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent star anthropics/anthropic-sdk-python on GitHub"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "star anthropics/anthropic-sdk-python on GitHub"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">github.com/anthropics/anthropic-sdk-python</span></li><li><span class="run__tool">find</span><span class="run__arg">Star button</span></li></ol><p class="run__end run__end--ask"><span class="run__warn" aria-hidden="true">!</span><span>Click button "Star"? <b>Proceed? [y/N]</b></span></p></div>
         </article>
         </div>
+        <div class="grid grid--top own" id="own-chrome">
+          <div class="span-5 stack-4">
+            <h3>Extension mode: the Chrome you are signed in to</h3>
+            <p>With <code>--browser extension</code>, a small extension lets browser-agent open tabs in your everyday Chrome, where your logins already are.</p>
+            <ul class="own__list">
+              <li>It works only in tabs it opens, kept in a <b>browser-agent</b> tab group.</li>
+              <li>It cannot read your cookies or storage, and cannot upload or download files.</li>
+              <li>Click Cancel on Chrome's debugging bar and the run stops.</li>
+            </ul>
+          </div>
+          <div class="span-6 start-7 own__code">
+            <div class="ui ui-panel ui-code" data-ui="code" role="img" aria-label="Extension setup: print the folder and pairing token, load the extension unpacked in Chrome, paste the token, then run a task with --browser extension">
+              <div class="ui-code__tabs">
+                <span class="ui-code__tab is-on"><i class="ui-code__lang">SH</i>extension mode</span>
+              </div>
+              <pre class="ui-code__pre"><code><span class="ui-code__ln" data-n="1"><span class="k">browser-agent</span> --extension-setup</span>
+<span class="ui-code__ln" data-n="2"><span class="c"># chrome://extensions, Developer mode,</span></span>
+<span class="ui-code__ln" data-n="3"><span class="c"># Load unpacked, paste the pairing token</span></span>
+<span class="ui-code__ln" data-n="4">&nbsp;</span>
+<span class="ui-code__ln is-mark" data-n="5"><span class="f">browser-agent</span> --browser extension <span class="n">"check my orders"</span></span></code></pre>
+              <div class="ui-code__hint" data-code-hint><span class="ui-dot"></span><span data-code-text>Pairing is local, on port 47661, with a token only you have.</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="ext-setup" aria-labelledby="ext-setup-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="ext-setup-h">Set up extension mode in two steps</h2>
+        <p class="t-lead">First, in chrome://extensions, turn on Developer mode and click Load unpacked: the browser-agent bridge appears. Then paste the token from <code>--extension-setup</code> into its popup and click Save: it says connected while a run is going.</p>
+      </div>
+      <div class="grid grid--top own__shots">
+        <figure class="own__shot span-8">
+          <picture>
+            <source media="(max-width: 639px)" srcset="assets/extension/ext-card.png" width="424" height="232">
+            <img src="assets/extension/ext-installed.png" width="1100" height="430" loading="lazy" decoding="async"
+                 alt="chrome://extensions with Developer mode on and the browser-agent bridge extension loaded unpacked and enabled">
+          </picture>
+        </figure>
+        <figure class="own__shot own__shot--popup span-4">
+          <img src="assets/extension/ext-connected.png" width="328" height="339" loading="lazy" decoding="async"
+               alt="The browser-agent extension popup showing Status: connected, with the pairing token saved">
+        </figure>
       </div>
     </div>
   </section>
@@ -262,7 +317,7 @@
           </div>
         </article>
         <article class="card card--row card--open span-6 m-nolift">
-          <h3>Approval prompts in the terminal</h3>
+          <h3>Approval prompts before each risky browser step</h3>
           <p>Before typing outside a search box, submitting, posting, deleting or paying, it asks Proceed? and waits for y. The check is a heuristic, so watch the window.</p>
           <div class="panel" data-fx="grain-gradient" data-fx-seed="32" data-fx-palette='{"bg":"#cdd6c6","surface":"#dce3d6","ink":"#262d24","accent":"#6c8e63"}' data-fx-params='{"grainMotion":0,"speed":0}'>
             <div class="stage"><div class="at-rise fit" style="--fit-max:340px;--ax:max(24px, 50% - 170px);--ay:40px;--ay-sm:24px">
@@ -284,37 +339,6 @@
             </div></div>
           </div>
         </article>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="own-chrome" aria-labelledby="own-h">
-    <div class="wrap">
-      <div class="grid grid--top">
-        <div class="span-5 stack-5">
-          <h2 id="own-h">Work in the Chrome you are signed in to</h2>
-          <p>With <code>--browser extension</code>, a small extension lets browser-agent open tabs in your everyday Chrome, where your logins already are.</p>
-          <ul class="own__list">
-            <li>It works only in tabs it opens, kept in a <b>browser-agent</b> tab group.</li>
-            <li>It cannot read your cookies or storage, and cannot upload or download files.</li>
-            <li>Click Cancel on Chrome's debugging bar and the run stops.</li>
-          </ul>
-        </div>
-        <div class="frame frame--split span-6 start-7">
-          <div class="stage"><div class="at-rise fit" style="--fit-max:520px;--ax:max(32px, 50% - 260px);--ay:48px;--ay-sm:24px">
-            <div class="ui ui-panel ui-code" data-ui="code" role="img" aria-label="Extension setup: print the folder and pairing token, load the extension unpacked in Chrome, paste the token, then run a task with --browser extension">
-              <div class="ui-code__tabs">
-                <span class="ui-code__tab is-on"><i class="ui-code__lang">SH</i>extension mode</span>
-              </div>
-              <pre class="ui-code__pre"><code><span class="ui-code__ln" data-n="1"><span class="k">browser-agent</span> --extension-setup</span>
-<span class="ui-code__ln" data-n="2"><span class="c"># chrome://extensions, Developer mode,</span></span>
-<span class="ui-code__ln" data-n="3"><span class="c"># Load unpacked, paste the pairing token</span></span>
-<span class="ui-code__ln" data-n="4">&nbsp;</span>
-<span class="ui-code__ln is-mark" data-n="5"><span class="f">browser-agent</span> --browser extension <span class="n">"check my orders"</span></span></code></pre>
-              <div class="ui-code__hint" data-code-hint><span class="ui-dot"></span><span data-code-text>Pairing is local, on port 47661, with a token only you have.</span></div>
-            </div>
-          </div></div>
-        </div>
       </div>
     </div>
   </section>
