@@ -60,7 +60,7 @@ One line, muted. It names the step, never just spins.
 |---|---|
 | Placeholder, new chat | What should the agent do? |
 | Placeholder, follow-up | Follow-up or new task |
-| Placeholder, past run open | This is a past run. Start a new chat to run a task. |
+| Placeholder, past run open | (unused: the composer is hidden on past runs; the banner's Back to current chat button takes its place) |
 | Send button | Send task |
 | Stop button | Stop run |
 | Send while a run is going (tooltip) | Wait for this run to finish, or stop it. |
