@@ -276,10 +276,14 @@ for `error`, amber for `warn`. Where there's an `action`, it's a button.
 |---|---|---|
 | navigation blocked | warn | Blocked {url}: it isn't on your allowed sites. |
 | blocked by the always-on rules | warn | Blocked {url}: browser-agent never opens local, private or non-web addresses. |
-| popup closed | warn | Closed a pop-up that opened {url}: it isn't allowed. |
+| popup closed, local, private or non-web address | warn | Closed a pop-up that opened {url}: browser-agent never opens local, private or non-web addresses. |
+| popup closed, any other address | warn | Closed a pop-up that opened {url}: it isn't on your allowed sites. |
 
 The always-on rule covers `localhost`, private and link-local IPs, and any
 scheme other than `http` and `https`.
+
+For pop-ups closed by Chrome's rules the server can't tell which check failed,
+so it picks the wording from the address itself.
 
 ### Runs
 
