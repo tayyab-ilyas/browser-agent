@@ -116,15 +116,30 @@ Client to server:
 | `history.get` | `id` | Load a past run (read-only). |
 | `frame.request` | | Send a fresh frame of the active tab now. |
 
+Settings (the same keys in `hello.settings`, `settings` and `settings.set`):
+`browser` (`extension`, `chromium`, `chrome`, `msedge`), `headless` (bool),
+`provider` (`auto`, `anthropic`, `openai`), `model` (string, empty = default),
+`effort` (`low` ... `max`), `approve` (`risky`, `all`, `none`), `allow`
+(list of domains).
+
+`options`: `{browsers, providers, models: {anthropic: [...], openai: [...]},
+efforts}`. Each entry is a string or `{id, label}`. `providers` lists only
+providers with a key; empty means no API key (show the API-key state: keys
+come from `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, the environment, `./.env`
+or `~/.browser-agent/.env`, as for the CLI).
+
 Server to client:
 
 | type | fields | meaning |
 |---|---|---|
-| `hello` | `version`, `settings`, `options`, `status`, `chat` (`{id, items}`), `history` | Full state, on connect. `options` lists the choices settings may take (providers with a key, models, browsers). |
+| `hello` | `version`, `settings`, `options`, `status`, `status_detail`, `chat` (`{id, items}`), `history`, `tabs`, `frame`, `extension` | Full state, on connect and after `chat.new`. |
+| `settings` | `settings`, `options` | Settings changed. |
+| `extension` | `connected`, `token`, `folder`, `port` | Extension mode: pairing state for the setup card, sent when it connects or drops. The token is the CLI's pairing token; it never leaves 127.0.0.1. |
+| `history.run` | `id`, `title`, `started`, `items` | Reply to `history.get`: a past run as chat items, shown read-only. |
 | `status` | `status`, `detail` | `idle`, `starting` (opening the browser / waiting for the extension), `running`, `approval`, `stopping`, `error`. |
 | `item` | `item` | A new chat item (below). |
 | `item.update` | `id`, `patch` | A change to an item (a step finished, an approval answered). |
-| `frame` | `image` (data URL, JPEG), `url`, `title`, `tab_id`, `step` | The active tab after a step or a `frame.request`. |
+| `frame` | `image` (data URL, JPEG; the demo sends SVG), `url`, `title`, `tab_id`, `step` | The active tab after every browser step, and on `frame.request`. |
 | `tabs` | `tabs` (`[{tab_id, title, url, active}]`) | The agent's tabs. |
 | `history` | `runs` (`[{id, title, started, steps}]`) | Past runs, newest first. |
 | `notice` | `level` (`info`, `warn`, `error`), `text`, `action` (optional: `extension-setup`, `api-key`, `settings`) | Something the user should know, not tied to a step. |
@@ -136,17 +151,38 @@ Chat items:
 | `user` | `text` |
 | `narration` | `text` (the model's words between steps) |
 | `step` | `n`, `tool`, `summary`, `state` (`running`, `ok`, `error`, `skipped`), `error`, `result` (text, cut to 2000), `frame` (data URL, when the step returned a screenshot) |
-| `approval` | `question` (for example `Click button "Submit"?`), `reason`, `state` (`pending`, `approved`, `denied`) |
+| `approval` | `question` (for example `Click button "Submit"?`), `reason`, `tool`, `target` (for example `left_click`, `button "Submit"`; may be empty), `state` (`pending`, `approved`, `denied`) |
 | `answer` | `text` (the final reply), `stopped` (bool) |
 | `notice` | as the `notice` message |
+
+## Backend interface (server side)
+
+`browser_agent.web.server.start(backend, port=0, open_browser=False)` starts
+the server in background threads and returns it: `.port`, `.token`, `.url`,
+`.hub`, `.stop()`. `run(...)` is the same plus printing the link and serving
+until Ctrl+C (the CLI uses it).
+
+A backend (the real `Session`, `web/demo.py`, or a test fake) is any object with:
+- `attach(hub)`: called once, before any page connects. Keep the hub.
+- `handle(msg)`: every client message, as a dict with a `type`, on the
+  socket's thread. Return quickly; long work goes to the backend's own thread.
+- `close()`: the server is stopping.
+
+The backend talks back only through the `Hub`: `add(kind, **fields) -> id`,
+`update(id, **patch)`, `get(id)`, `set_status(status, detail)`,
+`set_frame(frame)`, `set_tabs(tabs)`, `set_history(runs)`,
+`set_settings(settings, options)`, `set_extension(info)`,
+`notice(text, level, action, in_chat=False)`, `new_chat()`, and
+`send(msg)` for anything else (for example `history.run`). The hub keeps the
+state for `hello` and sends every change to every open page.
 
 ## Who does what
 
 | part | files | owner |
 |---|---|---|
 | Events, stop, session, server, `--web`, demo backend, this doc | `agent.py`, `openai_agent.py`, `session.py`, `web/server.py`, `web/demo.py`, `cli.py`, `pyproject.toml` | Website extension functionality mention (b8dc71) |
-| The UI: layout, components, motion, states, both sizes | `browser_agent/web/static/*` | browser-agent-8d |
-| Words: UI copy, empty states, errors, README section, `--help` | copy in `static/` (with 8d), `README.md` web section | browser-agent-56 |
+| The UI: layout, components, motion, states, both sizes | `browser_agent/web/static/*` (all words in `static/copy.js`) | browser-agent-8d |
+| Words: UI copy, empty states, errors, README section, `--help` | `static/copy.js` (with 8d), `README.md` web section | browser-agent-56 |
 | Tests and review: server security, protocol, UI end to end against `--demo` and a fake agent | `tests/` (web tests) | Resume previous session |
 
 Ask the owner before editing someone else's files. Commit on `feat/web-app`
