@@ -152,6 +152,9 @@ If the extension is older than the CLI (`rules.set` fails with "Unknown op"):
 | Answer, after copying | Copied |
 | Answer when stopped | Stopped. Here's how far it got: |
 | Answer when stopped with nothing to say | Stopped before the agent finished. |
+
+The stop wording is the UI's (`answer.stopped`, `answer.stoppedEmpty` in
+`copy.js`). The server sends a stopped answer with no text and no notice.
 | Past run banner | Past run from {date}. Read only. |
 
 ## Approval card
@@ -289,7 +292,6 @@ so it picks the wording from the address itself.
 
 | when | level | text |
 |---|---|---|
-| Stop pressed | info | Stopped. |
 | step limit reached | warn | Stopped after {n} steps, the most for one task. Send "continue" to keep going. |
 | task sent while a run is going | info | A task is already running. Wait for it to finish, or stop it. |
 | new chat while a run is going | info | The run was stopped so a new chat could start. |
