@@ -199,6 +199,48 @@ class WebUI(unittest.TestCase):
         expect(self.page.locator('[data-test="new-chat"]')).to_be_visible()
 
 
+class _ApprovalRace(NullBackend):
+    """Asks one approval per task and never answers it itself: the test plays the server's side."""
+
+    approval_id = None
+
+    def handle(self, msg):
+        super().handle(msg)
+        if msg.get("type") == "task.send":
+            self.hub.add("user", text=msg.get("text", ""))
+            self.hub.set_status("approval", "")
+            self.approval_id = self.hub.add("approval", question='Click button "Buy"?', reason="It spends money.",
+                                            tool="left_click", target='button "Buy"', state="pending")
+
+
+@unittest.skipIf(sync_playwright is None, "playwright not installed")
+class WebUIRace(unittest.TestCase):
+    def test_late_denial_flips_an_optimistic_approve(self):
+        backend = _ApprovalRace()
+        with running_server(backend) as h, sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch()
+            except Exception as e:  # noqa: BLE001
+                self.skipTest(f"no Playwright Chromium: {e}")
+            page = browser.new_page()
+            page.goto(h.url)
+            page.wait_for_selector("#app[data-status]", timeout=T)
+            page.fill('[data-test="composer"]', "buy it")
+            page.click('[data-test="send"]')
+            page.locator(PENDING).locator('[data-test="approve"]').click()
+            card = page.locator(".item--approval")
+            expect(card).to_have_attribute("data-state", "approved")  # optimistic
+            approved_text = card.locator(".approval__verdict").inner_text()
+            # Stop won the race on the server: the approval was denied
+            h.hub.update(backend.approval_id, state="denied", denied_by="stop")
+            expect(card).to_have_attribute("data-state", "denied", timeout=T)
+            verdict = card.locator(".approval__verdict")
+            expect(verdict).not_to_have_text(approved_text)
+            expect(verdict).not_to_have_text("")
+            expect(card.locator('[data-test="approve"]')).to_be_hidden()
+            browser.close()
+
+
 @unittest.skipIf(sync_playwright is None, "playwright not installed")
 class WebUIOffline(unittest.TestCase):
     def test_server_gone_shows_offline(self):
