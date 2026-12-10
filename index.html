@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>browser-agent: Chrome automation in plain English, from your terminal</title>
+<title>browser-agent: browser automation in plain English, from your terminal</title>
 <meta name="description" content="An open-source Python CLI that reads your task, plans each step with Claude or OpenAI and carries it out in a real Chrome window you can watch.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="browser-agent: Chrome automation in plain English, from your terminal">
+<meta property="og:title" content="browser-agent: browser automation in plain English, from your terminal">
 <meta property="og:description" content="Type a task in plain English and watch a real Chrome window do it, step by step.">
 <meta property="og:image" content="https://tayyab-ilyas.github.io/browser-agent/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -93,10 +93,44 @@
   /* phone: the checklist, install and --help panels grow to fit instead of being cut off at the bottom */
   @media (max-width: 639px) {
     #features { --hm: 2; }   /* the grown checklist panel makes this section two phone screens */
+    #tasks { --hm: 2; }      /* four example runs on a phone (two screens) */
     #features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split { min-height: 0; }
     #install .frame--split::before, #faq .frame--split::before { display: none; }
     :is(#features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split) > .stage { position: relative; inset: auto; padding: 24px 16px; }
     :is(#features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split) > .stage > .at-rise { position: relative; inset: auto; }
+  }
+</style>
+<style>
+  /* task cards: one example run each (prompt, numbered steps, result or approval) */
+  .tasks > .task { display: flex; flex-direction: column; gap: var(--s-3); }
+  .task > p { margin: 0; }
+  .task > h3 { margin: 0; font-size: 18px; line-height: 1.3; }
+  .run { padding: 14px 16px; border-radius: 12px; font: 13px/1.5 var(--font-mono); background: var(--surface); border: 1px solid color-mix(in oklch, var(--ink) 12%, transparent); }
+  .run p { margin: 0; }
+  .run__cmd { display: flex; gap: 8px; }
+  .run__cmd code { font: inherit; overflow-wrap: anywhere; }
+  .run__sig { color: var(--muted); }
+  .run__steps { margin: 10px 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 2px; }
+  .run__steps li { counter-increment: step; display: flex; flex-wrap: wrap; column-gap: 10px; min-width: 0; }
+  .run__steps li::before { content: "[" counter(step) "]"; color: var(--muted); flex: none; }
+  .run__tool { color: var(--accent); flex: none; }
+  .run__arg { min-width: 0; overflow-wrap: break-word; color: var(--muted); }
+  .run__end { display: flex; gap: 8px; align-items: flex-start; padding-top: 8px; border-top: 1px dashed color-mix(in oklch, var(--ink) 18%, transparent); }
+  .run__end svg { width: 16px; height: 16px; flex: none; margin-top: 2px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .run__warn { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; background: #c9962f; color: #161c1a; font-weight: 700; font-size: 11px; }
+  @media (max-width: 1279px) {
+    .task > p { display: none; }                     /* below desktop the run itself carries the point */
+    .tasks { row-gap: var(--s-5); }
+    .run { padding: 12px 14px; font-size: 12.5px; line-height: 1.45; }
+    .run__steps { margin: 8px 0; }
+  }
+  .own__list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s-2); }
+  @media (max-width: 639px) {
+    .tasks > .task--desk { display: none; }   /* the HN run is the hero's; the Star approval repeats the form's */
+    #own-chrome .frame--split { min-height: 0; }
+    #own-chrome .frame--split::before { display: none; }
+    #own-chrome .frame--split > .stage { position: relative; inset: auto; padding: 24px 16px; }
+    #own-chrome .frame--split > .stage > .at-rise { position: relative; inset: auto; }
   }
 </style>
 </head>
@@ -112,7 +146,8 @@
     <a class="skip-link" href="#top">Skip to content</a>
     <a class="nav__logo" href="#top"><span class="mark" data-mark="ring" aria-hidden="true"></span>browser-agent</a>
     <nav class="nav__links" aria-label="Main">
-      <div class="nav__item"><a class="nav__link" href="#run">Runs</a></div>
+      <div class="nav__item"><a class="nav__link" href="#tasks">Tasks</a></div>
+      <div class="nav__item"><a class="nav__link" href="#own-chrome">Your Chrome</a></div>
       <div class="nav__item"><a class="nav__link" href="#features">Safety</a></div>
       <div class="nav__item"><a class="nav__link" href="#install">Install</a></div>
       <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
@@ -166,74 +201,48 @@
     </div></div>
   </section>
 
-  <section class="section" id="run" aria-labelledby="run-h">
+  <section class="section g2" id="tasks" aria-labelledby="tasks-h">
     <div class="wrap">
-      <div class="grid grid--top">
-        <h2 class="span-5" id="run-h">Every step of a run, in order</h2>
-        <p class="span-6 start-7">browser-agent opens the page, reads what it renders, then clicks or types by reference. Each step prints as a numbered line, and every run is logged under ~/.browser-agent.</p>
-      </div>
-      <div class="ui app fill" role="img" aria-label="The steps of one run beside the page reader's view of the GitHub page it is working on" data-ui-pause-host>
-        <div class="app__pane app__pane--list">
-          <div class="ui ui-panel ui-win" data-ui="window" data-open="Running" data-work="Running" data-done="Done">
-            <div class="ui-win__bar">
-              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="ui-win__crumb">Run <i>/</i> <b>Star a repo</b></span>
-              <span class="ui-spacer"></span>
-            </div>
-            <div class="ui-win__body">
-              <nav class="ui-win__side" aria-hidden="true">
-                <span class="ui-win__nav is-on">Steps<em>9</em></span>
-                <span class="ui-win__nav">Approved<em>1</em></span>
-                <span class="ui-win__label">Profile</span>
-                <span class="ui-win__nav"><span class="ui-win__hash">#</span>~/.browser-agent</span>
-              </nav>
-              <div class="ui-win__main">
-                <div class="ui-win__cols" aria-hidden="true"><span>Tool</span><span>Step</span><span>Status</span><span>#</span></div>
-                <ul class="ui-win__rows">
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">N</span><span class="ui-win__who">navigate</span><span class="ui-win__sub">github.com/anthropics/anthropic-sdk-python</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">1</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">R</span><span class="ui-win__who">read_page</span><span class="ui-win__sub">Interactive elements</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">2</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">F</span><span class="ui-win__who">find</span><span class="ui-win__sub">The Star button</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">3</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">T</span><span class="ui-win__who">type</span><span class="ui-win__sub">Into the search box, no prompt needed</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">4</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">L</span><span class="ui-win__who">left_click</span><span class="ui-win__sub">ref_88, Star</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">5</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">R</span><span class="ui-win__who">read_page</span><span class="ui-win__sub">Check the button now reads Starred</span><span class="ui-win__st" data-st>Running</span><span class="ui-win__age">6</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">N</span><span class="ui-win__who">navigate</span><span class="ui-win__sub">news.ycombinator.com</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">1</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">R</span><span class="ui-win__who">read_page</span><span class="ui-win__sub">The front page links</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">2</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">F</span><span class="ui-win__who">find</span><span class="ui-win__sub">The top 5 titles and their links</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">3</span></li>
-                </ul>
-              </div>
-            </div>
-          </div>
+      <div class="group">
+        <div class="section-head">
+          <h2 id="tasks-h">browser-agent tasks, from prompt to result</h2>
+          <p class="t-lead">One sentence in, numbered browser steps out. Reading runs on its own; typing, sending, buying or starring waits for your y.</p>
         </div>
-        <div class="app__pane app__pane--open" data-ui-loop>
-          <div class="ui ui-panel ui-code" data-ui="code">
-            <div class="ui-code__tabs">
-              <span class="ui-code__tab is-on"><i class="ui-code__lang">JS</i>read_page</span>
-              <span class="ui-code__tab"><i class="ui-code__lang">JS</i>find</span>
-              <span class="ui-spacer"></span>
-              <span class="ui-chip ui-chip--plain ui-code__chip" data-code-chip>ref_N</span>
-            </div>
-            <pre class="ui-code__pre"><code><span class="ui-code__ln" data-n="1"><span class="k">main</span></span>
-<span class="ui-code__ln" data-n="2">  <span class="k">heading</span> <span class="f">"anthropics/anthropic-sdk-python"</span></span>
-<span class="ui-code__ln" data-n="3">  <span class="k">navigation</span> <span class="f">"Repository"</span></span>
-<span class="ui-code__ln" data-n="4">    <span class="k">link</span> <span class="f">"Code"</span> <span class="c">ref_61</span></span>
-<span class="ui-code__ln" data-n="5">    <span class="k">link</span> <span class="f">"Issues"</span> <span class="c">ref_62</span></span>
-<span class="ui-code__ln" data-n="6">    <span class="k">link</span> <span class="f">"Pull requests"</span> <span class="c">ref_63</span></span>
-<span class="ui-code__ln" data-n="7">  <span class="k">button</span> <span class="f">"Watch"</span> <span class="c">ref_86</span></span>
-<span class="ui-code__ln" data-n="8">  <span class="k">button</span> <span class="f">"Fork"</span> <span class="c">ref_87</span></span>
-<span class="ui-code__ln is-mark" data-n="9">  <span class="k">button</span> <span class="f">"Star"</span> <span class="c">ref_88</span></span>
-<span class="ui-code__ln" data-n="10">  <span class="k">region</span> <span class="f">"README"</span></span>
-<span class="ui-code__ln" data-n="11" data-note="Hidden elements are left out.">    <span class="k">heading</span> <span class="f">"Anthropic Python API library"</span></span>
-<span class="ui-code__ln" data-n="12">    <span class="k">link</span> <span class="f">"Documentation"</span> <span class="c">ref_104</span></span>
-<span class="ui-code__ln" data-n="13">    <span class="k">textbox</span> <span class="f">"Search code"</span> <span class="c">ref_105</span></span>
-<span class="ui-code__ln" data-n="14">  <span class="k">contentinfo</span></span>
-<span class="ui-code__ln" data-n="15">    <span class="k">link</span> <span class="f">"Terms"</span> <span class="c">ref_190</span></span>
-<span class="ui-code__ln" data-n="16">    <span class="k">link</span> <span class="f">"Privacy"</span> <span class="c">ref_191</span></span>
-<span class="ui-code__ln" data-n="17">    <span class="k">link</span> <span class="f">"Security"</span> <span class="c">ref_192</span></span>
-<span class="ui-code__ln" data-n="18">    <span class="k">link</span> <span class="f">"Status"</span> <span class="c">ref_193</span></span>
-<span class="ui-code__ln" data-n="19">    <span class="k">link</span> <span class="f">"Docs"</span> <span class="c">ref_194</span></span>
-<span class="ui-code__ln" data-n="20">    <span class="k">link</span> <span class="f">"Contact"</span> <span class="c">ref_195</span></span></code></pre>
-            <div class="ui-code__hint" data-code-hint><span class="ui-dot"></span><span data-code-text>The Star button is ref_88, so left_click goes there.</span></div>
-          </div>
+        <div class="grid tasks">
+        <article class="task task--desk span-4">
+          <h3>Summarize the news</h3>
+          <p>Reads the front page and writes the summary. Nothing to approve.</p>
+          <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent summarize the top 5 stories on news.ycombinator.com"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "summarize the top 5 stories on news.ycombinator.com"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">news.ycombinator.com</span></li><li><span class="run__tool">get_page_text</span><span class="run__arg">front page</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>Five stories, one line each, with links</span></p></div>
+        </article>
+        <article class="task span-4">
+          <h3>Triage your GitHub notifications</h3>
+          <p>Runs in your own signed-in Chrome, so it sees your inbox.</p>
+          <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent --browser extension list my GitHub notifications that mention me"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent --browser extension "list my GitHub notifications that mention me"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">github.com/notifications</span></li><li><span class="run__tool">find</span><span class="run__arg">threads that mention you</span></li><li><span class="run__tool">get_page_text</span><span class="run__arg">each thread</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>The threads that mention you, newest first</span></p></div>
+        </article>
+        <article class="task span-4">
+          <h3>Compare a price across shops</h3>
+          <p>Opens each shop in turn and reads the price off the page.</p>
+          <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent compare the price of a Kindle Paperwhite on amazon.com and bestbuy.com"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "compare the price of a Kindle Paperwhite on amazon.com and bestbuy.com"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">amazon.com</span></li><li><span class="run__tool">find</span><span class="run__arg">price</span></li><li><span class="run__tool">navigate</span><span class="run__arg">bestbuy.com</span></li><li><span class="run__tool">find</span><span class="run__arg">price</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>Both prices side by side, with links</span></p></div>
+        </article>
+        </div>
+      </div>
+      <div class="group">
+        <div class="grid tasks">
+        <article class="task span-4">
+          <h3>RSVP form, held at Submit</h3>
+          <p>Types the fields, then stops before the click that sends it.</p>
+          <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent fill in the RSVP form on this page with my name and email, then submit"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "fill in the RSVP form on this page with my name and email, then submit"</code></p><ol class="run__steps"><li><span class="run__tool">read_page</span><span class="run__arg">form fields</span></li><li><span class="run__tool">type</span><span class="run__arg">Name, after Proceed? y</span></li><li><span class="run__tool">type</span><span class="run__arg">Email, after Proceed? y</span></li></ol><p class="run__end run__end--ask"><span class="run__warn" aria-hidden="true">!</span><span>Click button "Submit"? <b>Proceed? [y/N]</b></span></p></div>
+        </article>
+        <article class="task span-4">
+          <h3>Check a delivery</h3>
+          <p>Uses the order page you are already signed in to.</p>
+          <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent --browser extension when does my latest Amazon order arrive?"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent --browser extension "when does my latest Amazon order arrive?"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">amazon.com/your-orders</span></li><li><span class="run__tool">find</span><span class="run__arg">latest order</span></li><li><span class="run__tool">get_page_text</span><span class="run__arg">delivery status</span></li></ol><p class="run__end run__end--ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span>The delivery date the order page shows</span></p></div>
+        </article>
+        <article class="task task--desk span-4">
+          <h3>GitHub star, after a y</h3>
+          <p>A click with a real effect, so the terminal asks first.</p>
+          <div class="ui ui-panel run" role="img" aria-label="Example run: browser-agent star anthropics/anthropic-sdk-python on GitHub"><p class="run__cmd"><span class="run__sig" aria-hidden="true">$</span><code>browser-agent "star anthropics/anthropic-sdk-python on GitHub"</code></p><ol class="run__steps"><li><span class="run__tool">navigate</span><span class="run__arg">github.com/anthropics/anthropic-sdk-python</span></li><li><span class="run__tool">find</span><span class="run__arg">Star button</span></li></ol><p class="run__end run__end--ask"><span class="run__warn" aria-hidden="true">!</span><span>Click button "Star"? <b>Proceed? [y/N]</b></span></p></div>
+        </article>
         </div>
       </div>
     </div>
@@ -253,7 +262,7 @@
           </div>
         </article>
         <article class="card card--row card--open span-6 m-nolift">
-          <h3>Confirms risky actions in the terminal</h3>
+          <h3>Approval prompts in the terminal</h3>
           <p>Before typing outside a search box, submitting, posting, deleting or paying, it asks Proceed? and waits for y. The check is a heuristic, so watch the window.</p>
           <div class="panel" data-fx="grain-gradient" data-fx-seed="32" data-fx-palette='{"bg":"#cdd6c6","surface":"#dce3d6","ink":"#262d24","accent":"#6c8e63"}' data-fx-params='{"grainMotion":0,"speed":0}'>
             <div class="stage"><div class="at-rise fit" style="--fit-max:340px;--ax:max(24px, 50% - 170px);--ay:40px;--ay-sm:24px">
@@ -275,6 +284,37 @@
             </div></div>
           </div>
         </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="own-chrome" aria-labelledby="own-h">
+    <div class="wrap">
+      <div class="grid grid--top">
+        <div class="span-5 stack-5">
+          <h2 id="own-h">Work in the Chrome you are signed in to</h2>
+          <p>With <code>--browser extension</code>, a small extension lets browser-agent open tabs in your everyday Chrome, where your logins already are.</p>
+          <ul class="own__list">
+            <li>It works only in tabs it opens, kept in a <b>browser-agent</b> tab group.</li>
+            <li>It cannot read your cookies or storage, and cannot upload or download files.</li>
+            <li>Click Cancel on Chrome's debugging bar and the run stops.</li>
+          </ul>
+        </div>
+        <div class="frame frame--split span-6 start-7">
+          <div class="stage"><div class="at-rise fit" style="--fit-max:520px;--ax:max(32px, 50% - 260px);--ay:48px;--ay-sm:24px">
+            <div class="ui ui-panel ui-code" data-ui="code" role="img" aria-label="Extension setup: print the folder and pairing token, load the extension unpacked in Chrome, paste the token, then run a task with --browser extension">
+              <div class="ui-code__tabs">
+                <span class="ui-code__tab is-on"><i class="ui-code__lang">SH</i>extension mode</span>
+              </div>
+              <pre class="ui-code__pre"><code><span class="ui-code__ln" data-n="1"><span class="k">browser-agent</span> --extension-setup</span>
+<span class="ui-code__ln" data-n="2"><span class="c"># chrome://extensions, Developer mode,</span></span>
+<span class="ui-code__ln" data-n="3"><span class="c"># Load unpacked, paste the pairing token</span></span>
+<span class="ui-code__ln" data-n="4">&nbsp;</span>
+<span class="ui-code__ln is-mark" data-n="5"><span class="f">browser-agent</span> --browser extension <span class="n">"check my orders"</span></span></code></pre>
+              <div class="ui-code__hint" data-code-hint><span class="ui-dot"></span><span data-code-text>Pairing is local, on port 47661, with a token only you have.</span></div>
+            </div>
+          </div></div>
+        </div>
       </div>
     </div>
   </section>
@@ -318,9 +358,9 @@
         <div class="span-5 stack-5">
           <h2 id="faq-h">Questions and options</h2>
           <div class="faq">
-            <div class="faq__item"><h3>Does it use my everyday Chrome logins?</h3><p>No. It keeps its own profile in ~/.browser-agent. Log in once with --login and later runs stay signed in.</p></div>
+            <div class="faq__item"><h3>Does it use my everyday Chrome logins?</h3><p>Only in extension mode. By default it keeps its own profile in ~/.browser-agent/profile: log in once with --login and later runs stay signed in.</p></div>
             <div class="faq__item"><h3>Can browser-agent act without asking?</h3><p>It can miss one: approval is a heuristic. Use --approve all to confirm every action.</p></div>
-            <div class="faq__item"><h3>Which sites can browser-agent open?</h3><p>Only http and https. Localhost and private IP addresses are always blocked.</p></div>
+            <div class="faq__item"><h3>Which sites can browser-agent open?</h3><p>Only http and https; localhost and private IP addresses are always blocked. Add --allow github.com to keep a run on one site.</p></div>
           </div>
         </div>
         <div class="frame frame--split span-6 start-7">
@@ -330,16 +370,16 @@
                 <span class="ui-code__tab is-on"><i class="ui-code__lang">SH</i>browser-agent --help</span>
                 <span class="ui-spacer"></span>
               </div>
-              <pre class="ui-code__pre"><code><span class="ui-code__ln" data-n="1"><span class="k">--login</span> URL        <span class="c">sign in once, keep it</span></span>
-<span class="ui-code__ln" data-n="2"><span class="k">--allow</span> DOMAIN     <span class="c">limit the run to a site</span></span>
-<span class="ui-code__ln is-mark" data-n="3"><span class="k">--approve</span> risky    <span class="c">or all, none</span></span>
-<span class="ui-code__ln" data-n="4"><span class="k">--headless</span>         <span class="c">no window</span></span>
-<span class="ui-code__ln" data-n="5"><span class="k">--browser</span> chrome   <span class="c">or chromium, msedge</span></span>
-<span class="ui-code__ln" data-n="6"><span class="k">--provider</span> auto    <span class="c">or anthropic, openai</span></span>
-<span class="ui-code__ln" data-n="7"><span class="k">--model</span> claude-opus-5-5</span>
-<span class="ui-code__ln" data-n="8"><span class="k">--effort</span> medium</span>
-<span class="ui-code__ln" data-n="9"><span class="k">--max-steps</span> <span class="n">60</span></span>
-<span class="ui-code__ln" data-n="10"><span class="k">--profile</span>, <span class="k">--runs-dir</span>, <span class="k">--version</span></span></code></pre>
+              <pre class="ui-code__pre"><code><span class="ui-code__ln" data-n="1"><span class="k">--allow</span> DOMAIN     <span class="c">limit the run to a site</span></span>
+<span class="ui-code__ln is-mark" data-n="2"><span class="k">--approve</span> risky    <span class="c">or all, none</span></span>
+<span class="ui-code__ln" data-n="3"><span class="k">--browser</span> chrome   <span class="c">or chromium, msedge, extension</span></span>
+<span class="ui-code__ln" data-n="4"><span class="k">--provider</span> auto    <span class="c">or anthropic, openai</span></span>
+<span class="ui-code__ln" data-n="5"><span class="k">--effort</span> medium    <span class="c">low up to max</span></span>
+<span class="ui-code__ln" data-n="6"><span class="k">--max-steps</span> <span class="n">60</span>    <span class="c">actions per task</span></span>
+<span class="ui-code__ln" data-n="7"><span class="k">--timeout</span> <span class="n">120</span>     <span class="c">seconds, 2 retries</span></span>
+<span class="ui-code__ln" data-n="8"><span class="k">--headless</span>         <span class="c">no window</span></span>
+<span class="ui-code__ln" data-n="9"><span class="k">--login</span> URL        <span class="c">sign in once, keep it</span></span>
+<span class="ui-code__ln" data-n="10"><span class="k">--extension-setup</span>  <span class="c">folder and token</span></span></code></pre>
               <div class="ui-code__hint" data-code-hint><span class="ui-dot"></span><span data-code-text>Run it with no task for the browser-agent&gt; prompt.</span></div>
             </div>
           </div></div>
@@ -364,7 +404,7 @@
           <a class="nav__logo" href="#top"><span class="mark" data-mark="ring" aria-hidden="true"></span>browser-agent</a>
           <p class="footer__lede">A Python CLI that drives a real Chrome window from plain-English prompts.</p>
         </div>
-        <div class="span-2 start-7 footer__col"><h3>Product</h3><ul><li><a href="#run">Runs</a></li><li><a href="#features">Safety</a></li></ul></div>
+        <div class="span-2 start-7 footer__col"><h3>Product</h3><ul><li><a href="#tasks">Tasks</a></li><li><a href="#own-chrome">Your Chrome</a></li><li><a href="#features">Safety</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Start</h3><ul><li><a href="#install">Install</a></li><li><a href="#faq">Questions</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Source</h3><ul><li><a href="https://github.com/tayyab-ilyas/browser-agent">Repository</a></li><li><a href="https://github.com/tayyab-ilyas/browser-agent/issues">Issues</a></li></ul></div>
       </div>
