@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>browser-agent</title>
+<meta name="theme-color" content="#161c1a">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/epilogue-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<!-- Words live in copy.js: an element's data-copy names its key, data-copy-attr the attribute it fills. -->
+<div class="app" id="app" data-status="idle" data-live="closed" data-menu="closed">
+
+  <aside class="side" id="side" aria-label="Chats and settings">
+    <div class="side__top">
+      <a class="brand" href="/" aria-label="browser-agent">
+        <span class="brand__mark" aria-hidden="true"></span><span>browser-agent</span>
+      </a>
+      <button class="icon-btn side__close" type="button" data-action="menu-close" data-copy="sidebar.closeMenu" data-copy-attr="aria-label">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>
+      </button>
+    </div>
+    <button class="btn btn--ghost side__new" type="button" data-action="new-chat" data-test="new-chat">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
+      <span data-copy="sidebar.newChat"></span>
+      <kbd class="kbd side__kbd" aria-hidden="true">Ctrl K</kbd>
+    </button>
+    <nav class="side__history" aria-labelledby="history-h">
+      <h2 class="side__h" id="history-h" data-copy="sidebar.history"></h2>
+      <div class="history" id="history"></div>
+    </nav>
+    <div class="side__foot">
+      <button class="side__settings" type="button" data-action="settings-open" data-test="settings">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M17.5 10h-2.2M4.7 10H2.5M15.3 4.7l-1.6 1.6M6.3 13.7l-1.6 1.6M15.3 15.3l-1.6-1.6M6.3 6.3 4.7 4.7"/></svg>
+        <span data-copy="sidebar.settings"></span>
+      </button>
+      <div class="status" id="status" role="status" aria-live="polite">
+        <span class="status__dot" aria-hidden="true"></span>
+        <span class="status__main" id="status-main"></span>
+        <span class="status__sub" id="status-browser"></span>
+        <span class="status__sub status__model" id="status-model"></span>
+      </div>
+    </div>
+  </aside>
+  <div class="scrim" data-action="menu-close" aria-hidden="true"></div>
+
+  <main class="chat" id="chat">
+    <header class="chat__bar">
+      <button class="icon-btn chat__menu" type="button" data-action="menu-open" data-copy="sidebar.openMenu" data-copy-attr="aria-label">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6h13M3.5 10h13M3.5 14h13"/></svg>
+      </button>
+      <span class="chat__title" id="chat-title"></span>
+      <span class="pill" id="status-pill" aria-hidden="true"><span class="status__dot"></span><span id="status-pill-text"></span></span>
+    </header>
+    <div class="banners" id="banners" aria-live="polite"></div>
+    <div class="feed" id="feed">
+      <div class="feed__inner" id="feed-inner" role="log" aria-live="polite" aria-relevant="additions"></div>
+    </div>
+    <div class="composer" id="composer">
+      <p class="activity" id="activity" aria-live="polite"></p>
+      <button class="live-toggle" type="button" data-action="live-toggle" aria-controls="live" aria-expanded="false">
+        <span class="live-toggle__thumb" id="live-thumb" aria-hidden="true"></span>
+        <span class="live-toggle__text">
+          <span class="live-toggle__label" id="live-toggle-label" data-copy="live.show"></span>
+          <span class="live-toggle__url" id="live-toggle-url"></span>
+        </span>
+        <svg class="live-toggle__chev" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 12 4-4 4 4"/></svg>
+      </button>
+      <form class="composer__box" id="composer-form" autocomplete="off">
+        <label class="sr-only" for="prompt" data-copy="composer.placeholder"></label>
+        <textarea id="prompt" rows="1" data-test="composer" data-copy="composer.placeholder" data-copy-attr="placeholder" enterkeyhint="send"></textarea>
+        <button class="btn btn--primary composer__send" id="send" type="submit" data-test="send">
+          <span class="composer__send-label" data-copy="composer.send"></span>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M11 5.5 15.5 10 11 14.5"/></svg>
+        </button>
+        <button class="btn btn--stop composer__stop" id="stop" type="button" data-action="stop" data-test="stop">
+          <span class="stop__sq" aria-hidden="true"></span>
+          <span id="stop-label" data-copy="composer.stop"></span>
+        </button>
+      </form>
+      <p class="composer__hint" id="composer-hint" data-copy="composer.hint"></p>
+    </div>
+  </main>
+
+  <section class="live" id="live" aria-labelledby="live-h">
+    <header class="live__bar">
+      <h2 class="live__h" id="live-h" data-copy="live.title"></h2>
+      <button class="icon-btn" type="button" data-action="frame-refresh" data-copy="live.refresh" data-copy-attr="aria-label" id="refresh">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 8.5A6 6 0 1 0 16 12"/><path d="M16 4v4.5h-4.5"/></svg>
+      </button>
+      <button class="icon-btn live__close" type="button" data-action="live-toggle" data-copy="live.hide" data-copy-attr="aria-label">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
+      </button>
+    </header>
+    <div class="tabs" id="tabs" role="list" data-copy="live.tabs" data-copy-attr="aria-label"></div>
+    <div class="viewport">
+      <div class="viewport__url" id="live-url">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="9" width="10" height="7" rx="1.5"/><path d="M7.5 9V7a2.5 2.5 0 0 1 5 0v2"/></svg>
+        <span id="live-url-text"></span>
+      </div>
+      <div class="viewport__frame" id="live-frame">
+        <img id="live-img" alt="" hidden data-test="live-frame">
+        <p class="viewport__empty" id="live-empty" data-copy="live.empty"></p>
+      </div>
+    </div>
+    <footer class="live__meta" id="live-meta"></footer>
+  </section>
+</div>
+
+<dialog class="sheet" id="settings" aria-labelledby="settings-h">
+  <form method="dialog" class="sheet__form" id="settings-form">
+    <header class="sheet__head">
+      <h2 id="settings-h" data-copy="settings.title"></h2>
+      <button class="icon-btn" value="close" data-copy="settings.close" data-copy-attr="aria-label">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>
+      </button>
+    </header>
+    <p class="sheet__note" id="settings-note" data-copy="settings.footer"></p>
+    <div class="sheet__body" id="settings-body"></div>
+  </form>
+</dialog>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>
