@@ -95,7 +95,7 @@ Response: `{"id": 7, "ok": true, "result": {...}}` or
 `{"id": 7, "ok": false, "error": "message"}`
 Event (extension -> CLI, no id): `{"event": "...", ...}`
 
-The first message from the extension: `{"op": "hello", "token": "...", "version": "0.1.0", "chrome": "<UA version>"}`.
+The first message from the extension: `{"op": "hello", "token": "...", "version": "0.2.0", "chrome": "<UA version>"}`.
 The server replies `{"op": "welcome"}` or closes with code 4001.
 
 ### Ops (CLI -> extension)
