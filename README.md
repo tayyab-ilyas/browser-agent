@@ -194,6 +194,69 @@ paired, and it's using the same port.
 Because the agent acts as you on sites where you're signed in, read each
 approval prompt carefully in this mode.
 
+## Web app
+
+browser-agent can also run as a chat in your browser:
+
+```powershell
+browser-agent --web
+```
+
+The terminal prints a link like `http://127.0.0.1:47670/?t=...` and opens
+it. Keep the terminal open while you use the app; Ctrl+C stops it.
+
+### What you see
+
+- **Chat:** type a task as you would on the command line. Each step shows up
+  as the agent takes it, with what it did and whether it worked. Click a step
+  to see its result and screenshot. Follow-ups continue the same chat.
+- **Approvals:** a risky step appears as a card with the action and why it
+  was flagged. Click **Approve action** or **Deny action**, or press Y or N.
+  Nothing risky happens while no one is there to answer: the card waits, and
+  closing the page never counts as a yes.
+- **Live view:** the page the agent is on, its address and its tabs, updated
+  after every step.
+- **Stop run:** ends the run after the current step and denies any approval
+  that's waiting.
+- **Sidebar:** past runs from `~/.browser-agent/runs`, settings, and which
+  browser and model are in use.
+
+Settings work like the command-line options: browser, provider and model,
+effort, when to ask, and allowed sites. Changes apply from the next task. The
+API key isn't a setting: it comes from your environment or `.env`, as
+described in [Authentication](#authentication), and the page never sees it.
+
+### Two browser choices
+
+- **Your Chrome (extension):** the agent works in your everyday Chrome, where
+  you're already signed in, in its own tab group. This needs the extension;
+  until it's connected, the app shows the setup steps and your pairing token.
+  See [extension mode](#use-your-own-chrome-extension-mode) for what the agent
+  can and can't touch.
+- **Its own browser (Chromium, Chrome or Edge):** a separate window with
+  browser-agent's own profile, as on the command line. You can hide the
+  window; the live view still shows what it sees.
+
+### Security
+
+The web app can drive your browser, so only the page browser-agent opened
+can talk to it:
+
+- It listens on 127.0.0.1 only, so other computers can't reach it.
+- Each start makes a new random token, which is part of the link in the
+  terminal. Opening the link stores the token in a cookie for that page and
+  removes it from the address bar. Requests without that cookie are refused,
+  so don't share the link while the app is running.
+- Requests must come from `127.0.0.1` or `localhost` on that port, which
+  stops other websites from reaching the app through DNS tricks.
+- The URL blocking and approval rules are the same as on the command line.
+  With **Ask before: Never** (`--approve none`), the app shows the same
+  warning in the chat.
+
+To try the interface without an API key or a browser, run
+`browser-agent --web --demo`. It plays scripted runs, including an approval
+and an error.
+
 ## Safety and approvals
 
 The model can read pages and navigate on its own. Before a risky action, the
@@ -264,6 +327,10 @@ Many sites restrict or ban automated activity in their terms of service.
 | `--timeout SECONDS` | Seconds to wait for each model response before retrying, 1 or more. Default 120, with 2 retries. |
 | `--profile DIR` | Browser profile folder. Default `~/.browser-agent/profile`. |
 | `--runs-dir DIR` | Where logs and screenshots go. Default `~/.browser-agent/runs`. |
+| `--web` | Open browser-agent as a chat in your browser, served on 127.0.0.1. See [Web app](#web-app). |
+| `--web-port PORT` | Port for `--web`. Default 47670. |
+| `--no-open` | With `--web`: print the link but don't open it. |
+| `--demo` | With `--web`: play scripted runs with no API key and no browser, to try the interface. |
 | `--version` | Show the version. |
 
 | Environment variable | What it does |
