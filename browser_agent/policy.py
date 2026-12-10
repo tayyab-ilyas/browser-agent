@@ -235,6 +235,7 @@ class Approver:
         self.ask = ask or ask_terminal
         self.driver: PlaywrightBrowser | None = None
         self._granted: set[tuple[str, str, str]] = set()
+        self.current: dict = {}
 
     def __call__(self, context: BetaConfirmContext) -> bool:
         name = context.member
@@ -248,6 +249,9 @@ class Approver:
         if key in self._granted:
             return True
         where = context.tab_url or "a tab with no URL"
+        question, _, rest = reason.partition("\n")
+        # The parts of this approval, for a UI that shows them as a card (the web app).
+        self.current = {"question": question, "detail": rest.strip(), "tool": name, "input": detail, "page": where}
         if self.ask(f"{reason}\n    page:   {where}\n    action: {name} {detail}"):
             self._granted.add(key)
             return True

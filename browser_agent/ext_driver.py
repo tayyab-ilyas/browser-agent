@@ -577,6 +577,23 @@ class ExtensionBrowser(BetaAbstractBrowserToolset20260801):
         })
         return res["data"]
 
+    def view(self, quality: int = 70) -> dict:
+        """The active tab for a live view (the web app): a JPEG data URL, its URL and title, and
+        the tab list. Leaves the state the model sees (pending tab changes) alone."""
+        with self._lock:
+            tabs = [self._entry(t, i) for t, i in self._tabs.items()]
+            active = self._active if self._active in self._tabs else None
+            entry = self._entry(active, self._tabs[active]) if active is not None else None
+        if entry is None:
+            return {"tabs": tabs}
+        try:
+            res = self.bridge.request("cdp", tabId=active, method="Page.captureScreenshot",
+                                      params={"format": "jpeg", "quality": quality}, timeout=10)
+            image = "data:image/jpeg;base64," + res["data"]
+        except (BridgeError, BridgeClosed, KeyError, TypeError):
+            image = None
+        return {"tabs": tabs, "tab_id": entry["tab_id"], "url": entry["url"], "title": entry["title"], "image": image}
+
     def screenshot(self, context, input) -> BetaScreenshotResult:
         tab = self._tab(input.tab_id)
         return BetaScreenshotResult(data=self._capture(tab, None), media_type="image/png")

@@ -64,6 +64,8 @@ class DemoBackend:
         self.run: ChatWriter | None = None  # the current run's writes
         self._tasks: queue.Queue = queue.Queue()
         self._stop = threading.Event()
+        self._why = ""  # "stop" or "new_chat": why the run was stopped
+        self._open_step = ""  # the step item still running, closed as skipped on stop
         self._running = False
         self._approvals: dict[str, queue.Queue] = {}
         self._lock = threading.Lock()
@@ -93,12 +95,14 @@ class DemoBackend:
                     return
                 self._running = True
             self._stop.clear()
+            self._why = ""
             self.run = hub.writer()
             self.run.add("user", text=text)
             self._tasks.put(text)
         elif kind == "task.stop":
             if self._running:
                 self._stop.set()
+                self._why = "stop"
                 hub.set_status("stopping", "Stopping after this step")
                 self._deny_all()
         elif kind == "approval.answer":
@@ -112,6 +116,7 @@ class DemoBackend:
         elif kind == "chat.new":
             if self._running:
                 self._stop.set()
+                self._why = "new_chat"
                 self._deny_all()
             hub.new_chat()
         elif kind == "history.get":
@@ -149,7 +154,7 @@ class DemoBackend:
             try:
                 self._play(text)
             except Stopped:
-                run.add("answer", text="Stopped. Nothing more was done after the last finished step.", stopped=True)
+                run.add("answer", text="", stopped=True)  # the UI writes the stop wording
             except Exception as e:  # noqa: BLE001 - keep the demo alive
                 run.notice(f"The demo failed: {e}", "error", in_chat=True)
             finally:
@@ -166,7 +171,14 @@ class DemoBackend:
         hub = self.run
         self._wait(0.15)
         item = hub.add("step", n=n, tool=tool, summary=summary, state="running", error="", result="")
-        self._wait()
+        self._open_step = item
+        try:
+            self._wait()
+        except Stopped:
+            hub.update(item, state="skipped")
+            raise
+        finally:
+            self._open_step = ""
         patch: dict[str, Any] = {"state": "error" if error else "ok", "error": error, "result": result or "Done."}
         if frame is not None and screenshot:
             patch["frame"] = frame["image"]
@@ -184,7 +196,8 @@ class DemoBackend:
             ok = box.get()  # no timeout: a closed page never counts as yes
         finally:
             self._approvals.pop(item, None)
-        hub.update(item, state="approved" if ok else "denied")
+        hub.update(item, state="approved" if ok else "denied",
+                   **({"denied_by": self._why} if not ok and self._why else {}))
         if self._stop.is_set():
             raise Stopped
         hub.set_status("running", "")
