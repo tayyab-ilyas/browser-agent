@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -98,6 +99,15 @@ def _blocked_text(url: str, allowed: tuple[str, ...], popup: bool) -> str:
     if popup:
         return (T_POPUP_ALWAYS if always else T_POPUP_ALLOW).format(url=url)
     return (T_BLOCKED_ALWAYS if always else T_BLOCKED_ALLOW).format(url=url)
+
+
+_REFUSED = re.compile(r"^Blocked: (\S+) (?:is not on the allowed domains|is not a public http\(s\) URL)")
+
+
+def _refused_url(error: str) -> str | None:
+    """The URL a navigation was refused for, from the URL policy's error (policy.make_url_policy)."""
+    m = _REFUSED.match(error.removeprefix("Error: ").strip())
+    return m.group(1) if m else None
 
 
 class Session:
@@ -463,6 +473,9 @@ class Session:
                 patch["frame"] = "data:image/png;base64," + ev["image"]
             if item_id:
                 run.update(item_id, **patch)
+            blocked = _refused_url(ev["result"]) if not ev["ok"] else None
+            if blocked:  # refused up front by the URL policy: say why, in plain words
+                run.notice(_blocked_text(blocked, tuple(self.settings["allow"]), popup=False), "warn", in_chat=True)
             self._send_view(step=ev["n"])
 
     def _driver_log(self, text: str) -> None:
