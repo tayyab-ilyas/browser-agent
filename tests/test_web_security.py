@@ -11,7 +11,7 @@ from __future__ import annotations
 import socket
 import unittest
 
-from web_support import http_get, running_server, session_cookie, ws_handshake_status
+from web_support import NullBackend, http_get, running_server, session_cookie, ws_handshake_status
 
 REFUSED = {400, 401, 403, 404, 421}
 
@@ -32,7 +32,7 @@ def _lan_ip() -> str | None:
 class WebSecurity(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls._cm = running_server()
+        cls._cm = running_server(NullBackend())
         cls.h = cls._cm.__enter__()
         cls.port = cls.h.port
         cls.cookie = {"Cookie": session_cookie(cls.h)}
@@ -49,7 +49,7 @@ class WebSecurity(unittest.TestCase):
 
     def test_token_is_long_and_random_per_start(self):
         self.assertGreaterEqual(len(self.h.token), 43)  # 32 random bytes, base64url
-        with running_server() as other:
+        with running_server(NullBackend()) as other:
             self.assertNotEqual(other.token, self.h.token)
 
     def test_not_reachable_on_lan_address(self):
@@ -100,6 +100,37 @@ class WebSecurity(unittest.TestCase):
             with self.subTest(cookie=c):
                 status, _, _, _ = http_get(self.port, "/", headers={"Cookie": c})
                 self.assertIn(status, REFUSED)
+
+    def test_exact_refusal_codes(self):
+        self.assertEqual(http_get(self.port, "/")[0], 401)                       # no cookie
+        self.assertEqual(http_get(self.port, "/?t=" + "A" * 43)[0], 403)          # bad token
+        self.assertEqual(http_get(self.port, "/", host="evil.example", headers=self.cookie)[0], 403)
+        self.assertEqual(http_get(self.port, "/%2e%2e/pyproject.toml", headers=self.cookie)[0], 404)
+        self.assertEqual(http_get(self.port, f"/?t={self.h.token}")[0], 303)
+
+    def test_refusal_page_does_not_leak_the_token(self):
+        for path, host in (("/", None), ("/?t=wrong", None), ("/", "evil.example")):
+            _, _, body, _ = http_get(self.port, path, host=host)
+            self.assertNotIn(self.h.token.encode(), body)
+
+    def test_security_headers_on_static_files(self):
+        for path in ("/", "/app.js", "/app.css"):
+            with self.subTest(path=path):
+                status, headers, _, _ = http_get(self.port, path, headers=self.cookie)
+                if status == 404 and path != "/":
+                    self.skipTest(f"{path} not shipped yet")
+                self.assertEqual(status, 200)
+                self.assertIn("content-security-policy", headers)
+                self.assertEqual(headers.get("x-content-type-options", "").lower(), "nosniff")
+                self.assertEqual(headers.get("x-frame-options", "").upper(), "DENY")
+                self.assertIn("no-store", headers.get("cache-control", ""))
+
+    def test_csp_blocks_framing_and_foreign_scripts(self):
+        _, headers, _, _ = http_get(self.port, "/", headers=self.cookie)
+        csp = headers.get("content-security-policy", "")
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertNotIn("unsafe-eval", csp)
+        self.assertRegex(csp, r"script-src[^;]*'self'")
 
     def test_page_served_with_cookie(self):
         status, headers, body, _ = http_get(self.port, "/", headers=self.cookie)

@@ -35,19 +35,37 @@ def demo_session():
         from browser_agent.web import demo  # noqa: PLC0415
     except ImportError as e:
         raise unittest.SkipTest(f"browser_agent.web.demo not available: {e}") from e
-    for name in ("DemoSession", "Demo", "make_session"):
-        obj = getattr(demo, name, None)
-        if obj is not None:
-            return obj()
-    raise unittest.SkipTest("browser_agent.web.demo has no DemoSession")
+    cls = getattr(demo, "DemoBackend", None)
+    if cls is None:
+        raise unittest.SkipTest("browser_agent.web.demo has no DemoBackend")
+    return cls(step_delay=0.05)  # fast: the tests check order and rules, not pacing
+
+
+class NullBackend:
+    """The smallest backend: keeps the hub, records every client message, does nothing."""
+
+    def __init__(self):
+        self.hub = None
+        self.messages: list[dict] = []
+
+    def attach(self, hub):
+        self.hub = hub
+
+    def handle(self, msg: dict):
+        self.messages.append(msg)
+
+    def close(self):
+        pass
 
 
 @contextlib.contextmanager
-def running_server(session=None):
-    """Start the server on a free port (no browser opened); yield its handle; stop it."""
+def running_server(backend=None):
+    """Start the server on a free port (no browser opened); yield its handle; stop it.
+
+    backend: any object with attach(hub), handle(msg), close(). Default: the demo.
+    """
     server = _server_module()
-    handle = server.start(session if session is not None else demo_session(),
-                          host="127.0.0.1", port=0, open_browser=False)
+    handle = server.start(backend if backend is not None else demo_session(), port=0, open_browser=False)
     try:
         yield handle
     finally:
