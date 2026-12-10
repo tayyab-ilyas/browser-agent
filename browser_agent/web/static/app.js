@@ -364,7 +364,13 @@ function why(item) {
   if (tool === 'key') return W.key;
   if (/drag|mouse_down|mouse_up/.test(tool)) return W.drag;
   if (W[tool]) return W[tool];
-  return item.reason || W.other;
+  return W.other;
+}
+// the server's reason is "On <page url>": the card shows the page's host
+function where(reason) {
+  const m = /^\s*on\s+(\S+)/i.exec(reason || '');
+  if (!m) return '';
+  try { return new URL(m[1]).host || m[1]; } catch { return m[1]; }
 }
 let firstApprovalShown = false;
 function renderApproval(item, readOnly) {
@@ -374,7 +380,8 @@ function renderApproval(item, readOnly) {
     h('div.approval__label', null, h('i', { 'aria-hidden': 'true', text: '!' }), h('span', { text: why(item) })),
     h('p.approval__q', null, q, h('span.approval__verdict', { 'data-verdict': '' })),
     extra ? h('pre.step__result.approval__text', { text: extra }) : null,
-    item.tool ? h('p.approval__action', { text: [item.tool, item.target].filter(Boolean).join('  ') }) : null);
+    item.tool ? h('p.approval__action', { text: [item.tool, item.target].filter(Boolean).join('  ') }) : null,
+    where(item.reason) ? h('p.approval__reason', { text: where(item.reason), title: item.reason }) : null);
   if (!readOnly) {
     const deny = h('button.btn.btn--ghost', { type: 'button', 'data-test': 'deny', on: { click: () => answer(item.id, false) } }, COPY.approval.deny);
     const approve = h('button.btn.btn--primary', { type: 'button', 'data-test': 'approve', on: { click: () => answer(item.id, true) } }, COPY.approval.approve);
@@ -570,7 +577,7 @@ function renderTitle() {
 }
 function renderComposer() {
   const busy = BUSY.has(S.status);
-  prompt.placeholder = S.viewing ? COPY.composer.placeholderHistory : S.chat.items.length ? COPY.composer.placeholderFollowUp : COPY.composer.placeholder;
+  prompt.placeholder = S.chat.items.length ? COPY.composer.placeholderFollowUp : COPY.composer.placeholder;
   $('#send').title = COPY.composer.send;
   $('#send').setAttribute('aria-label', COPY.composer.send);
   $('#send').disabled = !S.connected;
