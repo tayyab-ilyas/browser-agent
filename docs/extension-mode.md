@@ -57,6 +57,21 @@ Changes to this protocol go through moham-a5 so both sides stay in sync.
 4. **The existing URL policy and approval gates apply unchanged.** Top-level
    navigations are checked in Python with `is_allowed_url` through CDP
    `Fetch.requestPaused`. Approvals stay in the terminal.
+   A popup's first request starts before the debugger can attach to it, and
+   CDP's `Target.setAutoAttach` doesn't reach popups through `chrome.debugger`
+   (tested: `window.open`, `rel=opener`, `noopener` and `target=_blank` all
+   went straight out). So while a run is connected, Chrome enforces the same
+   policy itself: on connecting, the CLI sends it with `rules.set`, as
+   `declarativeNetRequest` conditions built in Python (`policy.block_conditions`),
+   and the extension blocks matching top-level loads with session rules.
+   Needs the `declarativeNetRequest` permission (block rules need no host
+   access). The rules apply to every tab except the user's: the tabs that
+   existed when `rules.set` arrived, new tabs opened from the user's own tabs,
+   browser pages (Ctrl+T) and any new tab that isn't a navigation target
+   within 3 s. A new tab counts as a possible popup until then, so an agent
+   popup is never exempt; if one of the user's new tabs was blocked in that
+   moment, it is loaded again once it is known to be theirs. The rules are
+   removed when the CLI disconnects, and when the service worker starts.
 5. **The user can stop it.** Clicking Cancel on Chrome's "browser-agent started
    debugging this browser" bar detaches the debugger. The extension reports
    `debugger.detached`, and the CLI ends the run cleanly.
@@ -80,7 +95,7 @@ Response: `{"id": 7, "ok": true, "result": {...}}` or
 `{"id": 7, "ok": false, "error": "message"}`
 Event (extension -> CLI, no id): `{"event": "...", ...}`
 
-The first message from the extension: `{"op": "hello", "token": "...", "version": "0.1.0", "chrome": "<UA version>"}`.
+The first message from the extension: `{"op": "hello", "token": "...", "version": "0.2.0", "chrome": "<UA version>"}`.
 The server replies `{"op": "welcome"}` or closes with code 4001.
 
 ### Ops (CLI -> extension)
@@ -93,6 +108,7 @@ The server replies `{"op": "welcome"}` or closes with code 4001.
 | `tabs.activate` | `tabId` | `{}`. Focuses the tab and its window. |
 | `tabs.close` | `tabId` | `{}` |
 | `cdp` | `tabId`, `method`, `params` | the CDP result. Refused unless `tabId` is an agent tab. |
+| `rules.set` | `conditions` (list of `declarativeNetRequest` conditions using only `regexFilter`, `requestDomains`, `excludedRequestDomains`; at most 50) | `{rules}`. Replaces the URL block rules (see safety rule 4). Sent once, right after connecting; the CLI ends the run if it fails, which includes an extension too old to know the op ("reload the extension"). Fails if Chrome refuses a rule, e.g. a regex over its 2 KB compiled limit. |
 | `end` | none | `{}`. Detaches from all agent tabs. |
 
 The extension refuses `cdp` methods outside an allowlist: `Page.*`, `Runtime.evaluate`,
@@ -107,7 +123,7 @@ can't do either.
 
 | event | fields |
 |---|---|
-| `tab.created` | `tabId`, `openerTabId`, `url`. Only for popups from agent tabs, which the extension auto-groups and attaches. `url` is often `""` for `window.open` popups (`pendingUrl` isn't set yet), so the CLI must take the URL from `tab.updated` or `Fetch.requestPaused`, never from this event. |
+| `tab.created` | `tabId`, `openerTabId`, `url`, `currentUrl`. Only for popups from agent tabs, which the extension auto-groups and attaches. `url` is the URL the popup opened with and is often `""` for `window.open` popups (`pendingUrl` isn't set yet); `currentUrl` is read again after attaching, so it catches a redirect that ran before Fetch was enabled. The popup's first navigation may have run unguarded, so the CLI checks both (ignoring `""` and `about:blank`) and closes the popup if the policy refuses either; until a URL passes, it keeps checking `tab.updated`. The tab's live URL still comes from `tab.updated` and `Fetch.requestPaused`. |
 | `tab.removed` | `tabId` |
 | `tab.updated` | `tabId`, `url`, `title`, `status` |
 | `cdp.event` | `tabId`, `method`, `params`. Forwards `Page.javascriptDialogOpening`, `Page.loadEventFired`, `Page.frameNavigated`, `Fetch.requestPaused`. |

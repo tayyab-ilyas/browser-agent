@@ -226,7 +226,7 @@ class ExtensionBrowser(BetaAbstractBrowserToolset20260801):
                 self._loaded[tab] = threading.Event()
                 self._changes.append({"type": "tab_opened", "tab_id": f"tab-{tab}"})
                 self._active = tab  # popups and target=_blank links take focus
-            self._check_popup(tab, msg.get("url") or "")
+            self._check_popup(tab, msg.get("url") or "", msg.get("currentUrl") or "")
             return
         if ev == "tab.removed":
             with self._lock:
@@ -244,18 +244,24 @@ class ExtensionBrowser(BetaAbstractBrowserToolset20260801):
         if ev == "cdp.event":
             self._on_cdp_event(tab, msg.get("method"), msg.get("params") or {})
 
-    def _check_popup(self, tab: int, url: str) -> None:
-        """Close a new popup whose first URL the policy refuses (it may have loaded unguarded)."""
+    def _check_popup(self, tab: int, *urls: str) -> None:
+        """Close a new popup whose first URL the policy refuses (it may have loaded unguarded).
+
+        tab.created carries the URL the popup was opened with and the one it is at now (an
+        unguarded redirect may have moved it); both must pass. about:blank says nothing yet.
+        """
+        urls = tuple(u for u in urls if u and u.lower() != "about:blank")
         with self._lock:
             info = self._tabs.get(tab)
-            if info is None or not info.get("unchecked") or not url or url == "about:blank":
+            if info is None or not info.get("unchecked") or not urls:
                 return
-            if is_allowed_url(url, self.allowed_domains):
+            refused = next((u for u in urls if not is_allowed_url(u, self.allowed_domains)), None)
+            if refused is None:
                 info["unchecked"] = False
                 return
             self._forget(tab)
             self._changes.append(BetaNavigationRefused())
-        self._log(f"closed a popup that opened {_clean(url, 200)} (not allowed)")
+        self._log(f"closed a popup that opened {_clean(refused, 200)} (not allowed)")
         try:
             self.bridge.request("tabs.close", tabId=tab, timeout=10)
         except (BridgeError, BridgeClosed):
@@ -263,7 +269,9 @@ class ExtensionBrowser(BetaAbstractBrowserToolset20260801):
 
     def _forget(self, tab: int | None) -> None:
         self._tabs.pop(tab, None)
-        self._loaded.pop(tab, None)
+        ev = self._loaded.pop(tab, None)
+        if ev is not None:
+            ev.set()  # wake anyone waiting for this tab to load: it is gone
         if self._active == tab:
             self._active = next(reversed(self._tabs), None) if self._tabs else None
 
@@ -568,6 +576,23 @@ class ExtensionBrowser(BetaAbstractBrowserToolset20260801):
             "clip": {"x": v["sx"] + x, "y": v["sy"] + y, "width": w, "height": h, "scale": scale / v["dpr"]},
         })
         return res["data"]
+
+    def view(self, quality: int = 70) -> dict:
+        """The active tab for a live view (the web app): a JPEG data URL, its URL and title, and
+        the tab list. Leaves the state the model sees (pending tab changes) alone."""
+        with self._lock:
+            tabs = [self._entry(t, i) for t, i in self._tabs.items()]
+            active = self._active if self._active in self._tabs else None
+            entry = self._entry(active, self._tabs[active]) if active is not None else None
+        if entry is None:
+            return {"tabs": tabs}
+        try:
+            res = self.bridge.request("cdp", tabId=active, method="Page.captureScreenshot",
+                                      params={"format": "jpeg", "quality": quality}, timeout=10)
+            image = "data:image/jpeg;base64," + res["data"]
+        except (BridgeError, BridgeClosed, KeyError, TypeError):
+            image = None
+        return {"tabs": tabs, "tab_id": entry["tab_id"], "url": entry["url"], "title": entry["title"], "image": image}
 
     def screenshot(self, context, input) -> BetaScreenshotResult:
         tab = self._tab(input.tab_id)

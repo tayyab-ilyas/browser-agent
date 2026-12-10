@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "browser-agent bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lets the browser-agent CLI on this computer work in tabs it opens, kept in a \"browser-agent\" tab group.",
   "minimum_chrome_version": "116",
-  "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms", "webNavigation"],
+  "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms", "webNavigation", "declarativeNetRequest"],
   "background": { "service_worker": "service_worker.js" },
   "action": { "default_title": "browser-agent", "default_popup": "popup.html" }
 }

@@ -8,11 +8,12 @@ approval prompts apply exactly as they do with Claude.
 from __future__ import annotations
 
 import json
+import threading
 from typing import Any, Callable
 
 from anthropic.types.beta import BetaToolUseBlock
 
-from .agent import SYSTEM_PROMPT, RunLog, _result_text, _summarize_input
+from .agent import STOPPED, SYSTEM_PROMPT, RunLog, RunStopped, _result_image, _result_text, _summarize_input
 from .driver import PlaywrightBrowser
 
 OPENAI_MODEL = "gpt-6.2-astra"
@@ -143,8 +144,16 @@ class OpenAIAgent:
         max_steps: int = 60,
         run_log: RunLog | None = None,
         echo: Callable[[str], None] = print,
+        on_event: Callable[[dict], None] | None = None,
     ) -> None:
         import openai  # optional dependency
+
+        self.on_event = on_event or (lambda _e: None)  # structured progress, for the web app
+        self._stop = threading.Event()
+        self.hit_step_limit = False
+        # Outputs for calls a stopped run never answered: the next request must send them, since
+        # it continues from that response (previous_response_id).
+        self._unanswered: list = []
 
         self.browser = browser
         self.client = client or openai.OpenAI()
@@ -168,13 +177,35 @@ class OpenAIAgent:
             **extra,
         )
 
+    def stop(self) -> None:
+        """Ask the running request to stop: before its next model call or browser action."""
+        self._stop.set()
+
+    def clear_stop(self) -> None:
+        """Drop a stop that came too late to stop anything (the run had already finished)."""
+        self._stop.clear()
+
+    def _stopped(self, items: list) -> RunStopped:
+        self._unanswered = [i for i in items if isinstance(i, dict) and i.get("type") == "function_call_output"]
+        self._stop.clear()
+        if self.log:
+            self.log.write("stopped")
+        return RunStopped()
+
     def run(self, user_text: str) -> str:
+        """Run one request to completion. Raises RunStopped if stop() is called meanwhile."""
+        # The stop flag is not cleared here: a stop() that comes just before run() must still stop
+        # it. It is cleared when the stop takes effect (_stopped) or by clear_stop().
+        self.hit_step_limit = False
         if self.log:
             self.log.write("user", text=user_text, provider="openai")
-        items: list = [{"role": "user", "content": user_text}]
+        items: list = [*self._unanswered, {"role": "user", "content": user_text}]
+        self._unanswered = []
         start = self.steps
 
         while True:
+            if self._stop.is_set():
+                raise self._stopped(items)
             response = self._create(items)
             self.previous_id = response.id
             if self.log and response.usage:
@@ -188,12 +219,14 @@ class OpenAIAgent:
                 return text or "(done)"
             if text:
                 self.echo(f"\033[2m{text}\033[0m")
+                self.on_event({"type": "narration", "text": text})
 
             items = []
             failed = False
             for call in calls:
-                if failed:
-                    items.append({"type": "function_call_output", "call_id": call.call_id, "output": NOT_EXECUTED})
+                if failed or self._stop.is_set():
+                    items.append({"type": "function_call_output", "call_id": call.call_id,
+                                  "output": STOPPED if self._stop.is_set() else NOT_EXECUTED})
                     continue
                 self.steps += 1
                 try:
@@ -206,7 +239,9 @@ class OpenAIAgent:
                                   "output": "Error: arguments were not valid JSON."})
                     continue
                 member_input = _to_member_input(args)
-                self.echo(f"\033[36m[{self.steps:>2}] {call.name:<14}\033[0m {_summarize_input(call.name, member_input)}")
+                summary_in = _summarize_input(call.name, member_input)
+                self.echo(f"\033[36m[{self.steps:>2}] {call.name:<14}\033[0m {summary_in}")
+                self.on_event({"type": "step_start", "n": self.steps, "tool": call.name, "summary": summary_in})
                 self._ids += 1
                 block = BetaToolUseBlock(id=f"toolu_oa{self._ids:05d}", type="tool_use", name=call.name,
                                          input=member_input, toolset_name=self.browser.toolset_name)
@@ -215,6 +250,8 @@ class OpenAIAgent:
                 summary = _result_text(result)
                 if failed:
                     self.echo(f"     \033[31m✗ {summary[:200]}\033[0m")
+                self.on_event({"type": "step_end", "n": self.steps, "tool": call.name, "ok": not failed,
+                               "result": summary[:2000], "image": _result_image(result)})
                 if self.log:
                     shot = None
                     for b in result.get("content") or []:
@@ -227,7 +264,10 @@ class OpenAIAgent:
                     output = "Error: " + output
                 items.append({"type": "function_call_output", "call_id": call.call_id, "output": output})
 
+            if self._stop.is_set():
+                raise self._stopped(items)
             if self.steps - start >= self.max_steps:
+                self.hit_step_limit = True
                 items.append({"role": "user", "content": (
                     "You have reached the step limit for this request. Stop now and summarize "
                     "what you completed and what is left.")})

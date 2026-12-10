@@ -72,6 +72,7 @@ async function connect() {
     if (ev.code === 4001) setStatus("rejected", "The CLI rejected the token. Paste the current one from `browser-agent extension`.");
     else setStatus("disconnected", status === "connecting" ? "No browser-agent CLI is running." : "");
     detachAll(); // the run is over (or the CLI died): let go of every agent tab
+    clearRules(); // and stop applying its URL policy to new tabs
   };
   sock.onerror = () => {}; // onclose follows
 }
@@ -128,6 +129,7 @@ async function handle(msg) {
       if (!attached.has(tabId)) throw new Error(`The debugger is not attached to tab ${tabId}.`);
       return await chrome.debugger.sendCommand({ tabId }, method, msg.params || {});
     }
+    case "rules.set": return await setRules(msg.conditions);
     case "end":
       await detachAll();
       return {};
@@ -199,6 +201,87 @@ async function detachAll() {
   }
 }
 
+// ------------------------------------------------------------------ URL rules
+// A popup's first request starts before the debugger can attach to it (the CDP auto-attach
+// doesn't reach popups from chrome.debugger), so Fetch can't guard it. Instead, while a run is
+// connected, Chrome itself blocks top-level loads the CLI's URL policy refuses
+// (declarativeNetRequest session rules; the CLI sends the conditions with rules.set).
+// They apply to every tab except the user's: the tabs that existed when the run started and
+// new tabs that turn out not to be popups from agent tabs. A new tab counts as a possible popup
+// until that's known, so a popup is never left unguarded; if one of the user's new tabs was
+// blocked in that moment, it is loaded again once it is known to be theirs.
+
+const RULE_KEYS = new Set(["regexFilter", "requestDomains", "excludedRequestDomains"]);
+const MAX_RULES = 50;
+const SETTLE_MS = 3000;            // a new tab with no navigation target by then isn't a popup
+let blockConditions = [];          // the CLI's policy, as declarativeNetRequest conditions
+const userTabs = new Set();        // tabs the rules leave alone
+const blockedEarly = new Map();    // tabId -> URL the rules blocked before the tab was known
+let rulesChain = Promise.resolve();
+
+function applyRules() {
+  const run = rulesChain.then(async () => {
+    const removeRuleIds = (await chrome.declarativeNetRequest.getSessionRules()).map((r) => r.id);
+    const exclude = blockConditions.length && userTabs.size ? { excludedTabIds: [...userTabs] } : {};
+    const addRules = blockConditions.map((c, i) => ({
+      id: i + 1, priority: 1, action: { type: "block" },
+      condition: { ...c, resourceTypes: ["main_frame"], ...exclude },
+    }));
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules });
+  });
+  rulesChain = run.catch(() => {});
+  return run;
+}
+
+async function setRules(conditions) {
+  if (!Array.isArray(conditions) || conditions.length > MAX_RULES) throw new Error("rules.set: bad conditions");
+  for (const c of conditions) {
+    const keys = c && typeof c === "object" ? Object.keys(c) : [];
+    if (!keys.length || !keys.every((k) => RULE_KEYS.has(k))) throw new Error("rules.set: bad condition");
+  }
+  await ready;
+  blockConditions = conditions;
+  userTabs.clear();
+  blockedEarly.clear();
+  for (const t of await chrome.tabs.query({})) if (!agentTabs.has(t.id)) userTabs.add(t.id);
+  await applyRules();
+  return { rules: conditions.length };
+}
+
+function clearRules() {
+  blockConditions = [];
+  userTabs.clear();
+  blockedEarly.clear();
+  applyRules().catch(() => {});
+}
+
+function markUserTab(tabId) {
+  if (!blockConditions.length || agentTabs.has(tabId) || userTabs.has(tabId)) return;
+  userTabs.add(tabId);
+  applyRules().then(() => {
+    const url = blockedEarly.get(tabId);
+    blockedEarly.delete(tabId);
+    // Loaded again only once Chrome no longer applies the rules to this tab.
+    if (url && userTabs.has(tabId) && !agentTabs.has(tabId)) chrome.tabs.update(tabId, { url }).catch(() => {});
+  }).catch(() => {});
+}
+
+chrome.tabs.onCreated.addListener((tab) => {
+  if (!blockConditions.length || agentTabs.has(tab.id)) return;
+  const url = tab.pendingUrl || tab.url || "";
+  // A new-tab page or other browser page: the user opened it (Ctrl+T, a bookmark...).
+  if (/^(chrome|chrome-untrusted|edge|brave|devtools):/i.test(url)) { markUserTab(tab.id); return; }
+  // Otherwise it may be a popup: webNavigation.onCreatedNavigationTarget says whose it is.
+  setTimeout(() => markUserTab(tab.id), SETTLE_MS);
+});
+
+chrome.webNavigation.onErrorOccurred.addListener((d) => {
+  if (d.frameId !== 0 || !blockConditions.length || agentTabs.has(d.tabId)) return;
+  if (!/ERR_BLOCKED_BY_CLIENT/.test(d.error || "") || !/^https?:/i.test(d.url || "")) return;
+  if (userTabs.has(d.tabId)) return; // blocked while already excluded: not by these rules
+  blockedEarly.set(d.tabId, d.url);
+});
+
 // ------------------------------------------------------------------ events
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
@@ -218,22 +301,30 @@ chrome.debugger.onDetach.addListener((source, reason) => {
 // user's tabs must never be adopted.
 chrome.webNavigation.onCreatedNavigationTarget.addListener(async (details) => {
   await ready;
-  if (status !== "connected" || !agentTabs.has(details.sourceTabId)) return;
+  if (status !== "connected" || !agentTabs.has(details.sourceTabId)) {
+    markUserTab(details.tabId); // opened from one of the user's tabs
+    return;
+  }
   const tabId = details.tabId;
   if (agentTabs.has(tabId)) return;
   agentTabs.add(tabId);
   await saveState();
+  let currentUrl = "";
   try {
     const tab = await chrome.tabs.get(tabId);
     await ensureGroup(tabId, tab.windowId);
     await attach(tabId);
+    const now = await chrome.tabs.get(tabId);  // after attach: later navigations are guarded
+    currentUrl = now.url || now.pendingUrl || "";
   } catch (e) { /* the popup may already be closing */ }
-  // The popup's first navigation may have started before Fetch was enabled: the CLI
-  // checks this URL itself and closes the tab if the policy refuses it.
-  emit("tab.created", { tabId, openerTabId: details.sourceTabId, url: details.url || "" });
+  // The popup's first navigation (and any redirect) may have run before Fetch was enabled:
+  // the CLI checks both URLs itself and closes the tab if the policy refuses either.
+  emit("tab.created", { tabId, openerTabId: details.sourceTabId, url: details.url || "", currentUrl });
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
+  userTabs.delete(tabId);  // dropped from the rules at their next update
+  blockedEarly.delete(tabId);
   if (!agentTabs.has(tabId)) return;
   agentTabs.delete(tabId);
   attached.delete(tabId);
@@ -266,4 +357,5 @@ chrome.storage.onChanged.addListener((changes, area) => {
     connect();
   }
 });
+clearRules(); // rules left by a worker that stopped mid-run
 connect();

@@ -15,6 +15,7 @@ from .openai_agent import OPENAI_MODEL
 from .policy import Approver, make_url_policy
 
 DEFAULT_EXT_PORT = 47661
+DEFAULT_WEB_PORT = 47670  # same as web.server.DEFAULT_WEB_PORT (not imported, so --help stays light)
 EXT_CONNECT_WAIT = 60
 
 # One home for the login profile and run logs, so logins work from any folder.
@@ -103,6 +104,16 @@ def _stdin_is_terminal() -> bool:
         return False
 
 
+def _port(value: str) -> int:
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a port number") from None
+    if not 0 <= n <= 65535:
+        raise argparse.ArgumentTypeError(f"{n} is not a port number (0-65535; 0 picks a free one)")
+    return n
+
+
 def _positive_int(value: str) -> int:
     n = int(value)
     if n < 1:
@@ -167,8 +178,9 @@ def _extension_setup(token_path: Path, *, regenerate: bool, port: int) -> int:
 
 def _connect_extension(token_path: Path, port: int, allowed: tuple[str, ...], log, **options):
     """Start the local bridge and wait for the extension. Returns an ExtensionBrowser or None."""
-    from .bridge import Bridge, load_or_create_token
+    from .bridge import Bridge, BridgeClosed, BridgeError, load_or_create_token
     from .ext_driver import ExtensionBrowser
+    from .policy import block_conditions
 
     if not token_path.is_file():
         print("\033[31mThe extension isn't paired yet. Run `browser-agent --extension-setup` first.\033[0m")
@@ -193,6 +205,16 @@ def _connect_extension(token_path: Path, port: int, allowed: tuple[str, ...], lo
               "  - it's paired: run `browser-agent --extension-setup` and paste the token into the extension\n"
               f"  - the extension uses port {port}\033[0m")
         return None
+    # Chrome enforces the URL policy in new tabs itself, so a popup's first request can't reach a
+    # forbidden host before the debugger (and its Fetch guard) is attached to it.
+    try:
+        bridge.request("rules.set", conditions=block_conditions(allowed), timeout=15)
+    except (BridgeError, BridgeClosed) as e:
+        bridge.close()
+        hint = ("Reload the extension in chrome://extensions: it's older than this browser-agent."
+                if "Unknown op" in str(e) else str(e))
+        print(f"\033[31mThe extension couldn't set up its URL rules. {hint}\033[0m")
+        return None
     return ExtensionBrowser(bridge, allowed_domains=allowed, on_event=log, **options)
 
 
@@ -204,7 +226,8 @@ def _parser() -> argparse.ArgumentParser:
                '  browser-agent "open news.ycombinator.com and list the top 5 stories"\n'
                '  browser-agent --login https://github.com/login\n'
                '  browser-agent --allow github.com "star the repo anthropics/anthropic-sdk-python"\n'
-               '  browser-agent            (interactive: type tasks one after another)',
+               '  browser-agent            (interactive: type tasks one after another)\n'
+               '  browser-agent --web      (chat in your browser)',
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("task", nargs="*", help="what to do; omit for an interactive session")
@@ -238,8 +261,40 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=_positive_int, default=120,
                    help="seconds to wait for each model response before retrying (default: 120; 2 retries)")
     p.add_argument("--runs-dir", type=Path, default=None, help="where logs and screenshots go (default: ~/.browser-agent/runs)")
+    p.add_argument("--web", action="store_true",
+                   help="open browser-agent as a chat in your browser, served on 127.0.0.1")
+    p.add_argument("--web-port", metavar="PORT", type=_port, default=DEFAULT_WEB_PORT,
+                   help=f"port for --web (default: {DEFAULT_WEB_PORT})")
+    p.add_argument("--no-open", action="store_true", help="with --web: print the link but don't open it")
+    p.add_argument("--demo", action="store_true",
+                   help="with --web: play scripted runs, with no API key and no browser (for trying the UI)")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
+
+
+def _run_web(args, *, token_path: Path, profile: Path, runs_dir: Path, allowed: tuple[str, ...]) -> int:
+    from .web import server
+
+    if args.task:
+        print("\033[31m--web takes no task: type it in the chat.\033[0m")
+        return 1
+    if args.demo:
+        from .web.demo import DemoBackend
+
+        backend = DemoBackend()
+        extra = ["Demo mode: scripted runs, no API key or browser needed."]
+    else:
+        from .web.session import Session
+
+        backend = Session(
+            defaults={"browser": "extension" if args.browser == "extension" else args.browser,
+                      "headless": args.headless, "provider": args.provider, "model": args.model or "",
+                      "effort": args.effort, "approve": args.approve, "allow": list(allowed)},
+            profile=profile, runs_dir=runs_dir, token_path=token_path, ext_port=args.ext_port,
+            max_steps=args.max_steps, timeout=args.timeout, home=DEFAULT_HOME,
+        )
+        extra = []
+    return server.run(backend, port=args.web_port, open_page=not args.no_open, version=__version__, extra=extra)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -255,6 +310,11 @@ def main(argv: list[str] | None = None) -> int:
     channel = None if args.browser == "chromium" else args.browser
 
     token_path = DEFAULT_HOME / "extension-token"
+    if args.web:
+        return _run_web(args, token_path=token_path, profile=profile, runs_dir=runs_dir, allowed=allowed)
+    if args.demo:
+        print("\033[31m--demo only works with --web.\033[0m")
+        return 1
     if args.extension_setup:
         return _extension_setup(token_path, regenerate=args.new_token, port=args.ext_port)
     use_extension = args.browser == "extension"
@@ -333,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
                     break
                 if task.lower() in ("", "exit", "quit", "q"):
                     break
+            approver.reset()  # an approval never carries over to the next task
             try:
                 answer = agent.run(task)
             except ToolsetUsageError as e:  # e.g. debugging cancelled in Chrome, extension gone

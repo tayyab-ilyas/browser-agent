@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "browser-agent"
-version = "0.1.0"
+version = "0.2.0"
 description = "Drive a real Chrome window from plain-English prompts using Claude."
 readme = "README.md"
 license = "MIT"
@@ -24,4 +24,4 @@ browser-agent = "browser_agent.cli:main"
 include = ["browser_agent", "browser_agent.*"]
 
 [tool.setuptools.package-data]
-browser_agent = ["*.js", "extension/**/*"]
+browser_agent = ["*.js", "extension/**/*", "web/static/**/*"]

@@ -399,6 +399,22 @@ class PlaywrightBrowser(BetaAbstractBrowserToolset20260801):
             url=_clean(page.url, 2000), status=response.status if response else None, title=_clean(page.title(), 300)
         )
 
+    def view(self, quality: int = 70) -> dict:
+        """The active tab for a live view (the web app): a JPEG data URL, its URL and title, and
+        the tab list. Leaves the state the model sees (pending tab changes) alone."""
+        pages = self._pages()
+        active = self._active if self._active in pages else (pages[-1] if pages else None)
+        tabs = [self._tab_entry(p) for p in pages]
+        if active is None:
+            return {"tabs": tabs}
+        try:
+            jpg = active.screenshot(type="jpeg", quality=quality, scale="css")
+        except PlaywrightError:
+            jpg = None
+        entry = self._tab_entry(active)
+        return {"tabs": tabs, "tab_id": entry["tab_id"], "url": entry["url"], "title": entry["title"],
+                "image": "data:image/jpeg;base64," + base64.b64encode(jpg).decode() if jpg else None}
+
     def screenshot(self, context, input) -> BetaScreenshotResult:
         png = self._page(input.tab_id).screenshot(scale="css", type="png")
         return BetaScreenshotResult(data=base64.b64encode(png).decode(), media_type="image/png")
