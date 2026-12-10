@@ -345,9 +345,13 @@ function deniedBefore(item) {
   return false;
 }
 function fillStepDetail(box, item) {
-  const result = item.result || '';
+  // a failed step's result often repeats its error, which the row already shows: say it once
+  const same = (a, b) => String(a || '').trim() === String(b || '').trim();
+  const result = item.error && same(item.result, item.error) ? '' : item.result || '';
   const detail = h('div.step__detail', null,
-    result ? h('pre.step__result', { text: result }) : h('p.step__result.step__result--none', { text: item.state === 'running' ? '…' : COPY.step.noResult }),
+    result ? h('pre.step__result', { text: result })
+      : item.error ? null
+      : h('p.step__result.step__result--none', { text: item.state === 'running' ? '…' : COPY.step.noResult }),
     result.length >= 2000 ? h('p.set__help', { text: COPY.step.cut }) : null,
     item.frame ? h('img.step__shot', { src: item.frame, alt: fmt(COPY.step.screenshot, { n: item.n }), loading: 'lazy' }) : null);
   box.replaceChildren(detail);
