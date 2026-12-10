@@ -142,6 +142,10 @@ there's no second browser and no second profile.
 To replace the token, run `browser-agent --extension-setup --new-token`, then
 paste the new token into the extension. The old token stops working.
 
+After updating browser-agent, reload the extension in `chrome://extensions`
+(version 0.2.0 adds the `declarativeNetRequest` permission). Until you do,
+extension-mode runs stop with a message saying so.
+
 ### Run a task
 
 ```powershell
@@ -168,7 +172,10 @@ paired, and it's using the same port.
 
 - **Only its own tabs.** The agent works only in tabs it opens itself, kept in
   a tab group named `browser-agent`. Pop-ups opened from those tabs join the
-  group. Your other tabs are never listed, read or closed.
+  group. While a run is going, Chrome blocks any page the URL rules forbid
+  before it loads, including a pop-up's first page, and a pop-up that lands
+  on a blocked address is closed. Your other tabs are never listed, read or
+  closed.
 - **You'll see a debugging bar.** While the agent is working, Chrome shows
   "browser-agent started debugging this browser" at the top of the window.
   Click **Cancel** on that bar to stop the run immediately. The terminal shows
