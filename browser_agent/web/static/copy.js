@@ -25,12 +25,12 @@ export const COPY = {
   // the sidebar status block: three short lines (about 28 characters each)
   status: {
     idle: 'Ready',
-    starting: 'Starting',
-    running: 'Working',
+    starting: 'Getting the browser ready',
+    running: 'Running a task',
     approval: 'Waiting for your OK',
-    stopping: 'Stopping',
-    error: 'Something went wrong',
-    offline: 'Reconnecting',
+    stopping: 'Stopping after this step',
+    error: 'Error · details in the chat',
+    offline: 'Reconnecting…',
     browserExtension: 'Your Chrome · connected',
     browserExtensionOff: 'Your Chrome · not connected',
     browserOwn: 'Own {browser} window',
@@ -232,7 +232,7 @@ export const COPY = {
   },
 
   notice: {
-    dismiss: 'Dismiss',
+    dismiss: 'Dismiss notice',
     actions: {
       'extension-setup': 'Set up extension',
       'api-key': 'Show key setup',
