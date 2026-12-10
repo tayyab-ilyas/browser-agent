@@ -77,6 +77,84 @@ def _host_ok(host: str, allowed_domains: tuple[str, ...]) -> bool:
     return True
 
 
+# ------------------------------------------------- the same policy, for Chrome to enforce
+
+# IPv4 networks that aren't global (ipaddress' is_global is False), as of Python 3.13. Hard-coded
+# because the list differs between Python versions; a test keeps it in step with _host_ok.
+_NON_GLOBAL_V4 = (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+    "192.0.0.0/24", "192.0.2.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
+    "203.0.113.0/24", "240.0.0.0/4",
+)
+# Non-global IPv6 prefixes, as Chrome writes an IPv6 host (lower case, RFC 5952 compressed):
+# ::/x (loopback, unspecified, IPv4-mapped), fc00::/7, fe80::/10 and fec0::/10, 2001::/23,
+# 2001:db8::/32, 2002::/16, 64:ff9b:1::/48, 100::/64.
+_NON_GLOBAL_V6 = (r"::|f[cd][0-9a-f]{2}:|fe[89a-f][0-9a-f]:|2001:(:|[0-9a-f]{1,2}:|1[0-9a-f]{2}:|db8:)"
+                  r"|2002:|64:ff9b:1:|100::")  # the start of the host; its tail is [0-9a-f:.]*
+_URL_HEAD = r"^[a-z][a-z0-9+.-]*://([^/?#@]*@)?"
+_URL_TAIL = r"\.?(:[0-9]+)?/"
+
+
+def _digits_range(a: str, b: str) -> list[str]:
+    """Regex pieces matching every number from a to b, both written with the same number of digits."""
+    if a == b:
+        return [a]
+    if len(a) == 1:
+        return [f"[{a}-{b}]"]
+    if a[0] == b[0]:
+        return [a[0] + r for r in _digits_range(a[1:], b[1:])]
+    n = len(a) - 1
+    out = []
+    lo_full, hi_full = a[1:] == "0" * n, b[1:] == "9" * n
+    if not lo_full:
+        out += [a[0] + r for r in _digits_range(a[1:], "9" * n)]
+    start = int(a[0]) if lo_full else int(a[0]) + 1
+    end = int(b[0]) if hi_full else int(b[0]) - 1
+    if start <= end:
+        out.append((str(start) if start == end else f"[{start}-{end}]") + "[0-9]" * n)
+    if not hi_full:
+        out += [b[0] + r for r in _digits_range("0" * n, b[1:])]
+    return out
+
+
+def _number_range(lo: int, hi: int) -> str:
+    """A regex group matching the decimal numbers lo..hi (0 <= lo <= hi <= 255), as Chrome writes them."""
+    if (lo, hi) == (0, 255):
+        return "[0-9]{1,3}"
+    pieces = []
+    for digits in (1, 2, 3):
+        a, b = max(lo, 0 if digits == 1 else 10 ** (digits - 1)), min(hi, 10 ** digits - 1)
+        if a <= b:
+            pieces += _digits_range(str(a), str(b))
+    return pieces[0] if len(pieces) == 1 else "(" + "|".join(pieces) + ")"
+
+
+def _ipv4_network_regex(cidr: str) -> str:
+    net = ipaddress.IPv4Network(cidr)
+    lo, hi = net.network_address.packed, net.broadcast_address.packed
+    return r"\.".join(_number_range(lo[i], hi[i]) for i in range(4))
+
+
+def block_conditions(allowed_domains: tuple[str, ...] = ()) -> list[dict]:
+    """The URL policy as Chrome declarativeNetRequest conditions: a top-level load matching any of
+    them is one is_allowed_url refuses. The extension blocks these in new tabs, so a popup's first
+    request can't reach a forbidden host before the debugger is attached to it. Chrome matches
+    canonical URLs, so 127.1 or 0x7f.1 arrive here as 127.0.0.1."""
+    local = r"(([^/?#:@]+\.)?localhost|[^/?#:@]+\.local|localhost\.localdomain|ip6-localhost|ip6-loopback)"
+    conds = [{"regexFilter": _URL_HEAD + local + _URL_TAIL}]
+    conds += [{"regexFilter": _URL_HEAD + _ipv4_network_regex(c) + _URL_TAIL} for c in _NON_GLOBAL_V4]
+    conds.append({"regexFilter": _URL_HEAD + r"\[(" + _NON_GLOBAL_V6 + r")[0-9a-f:.]*\]" + r"(:[0-9]+)?/"})
+    if allowed_domains:
+        domains = set()
+        for d in allowed_domains:
+            try:
+                domains.add(d.strip(".").lower().encode("idna").decode("ascii"))
+            except UnicodeError:
+                pass  # left out: Chrome then blocks that domain too, which is only stricter
+        conds.append({"excludedRequestDomains": sorted(d for d in domains if d)})
+    return conds
+
+
 _MALFORMED = re.compile(r"[\s\x00-\x1f\x7f\"<>{}|^`]")
 
 

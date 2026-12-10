@@ -167,8 +167,9 @@ def _extension_setup(token_path: Path, *, regenerate: bool, port: int) -> int:
 
 def _connect_extension(token_path: Path, port: int, allowed: tuple[str, ...], log, **options):
     """Start the local bridge and wait for the extension. Returns an ExtensionBrowser or None."""
-    from .bridge import Bridge, load_or_create_token
+    from .bridge import Bridge, BridgeClosed, BridgeError, load_or_create_token
     from .ext_driver import ExtensionBrowser
+    from .policy import block_conditions
 
     if not token_path.is_file():
         print("\033[31mThe extension isn't paired yet. Run `browser-agent --extension-setup` first.\033[0m")
@@ -192,6 +193,16 @@ def _connect_extension(token_path: Path, port: int, allowed: tuple[str, ...], lo
               "  - Chrome is running and the browser-agent extension is installed and enabled\n"
               "  - it's paired: run `browser-agent --extension-setup` and paste the token into the extension\n"
               f"  - the extension uses port {port}\033[0m")
+        return None
+    # Chrome enforces the URL policy in new tabs itself, so a popup's first request can't reach a
+    # forbidden host before the debugger (and its Fetch guard) is attached to it.
+    try:
+        bridge.request("rules.set", conditions=block_conditions(allowed), timeout=15)
+    except (BridgeError, BridgeClosed) as e:
+        bridge.close()
+        hint = ("Reload the extension in chrome://extensions: it's older than this browser-agent."
+                if "Unknown op" in str(e) else str(e))
+        print(f"\033[31mThe extension couldn't set up its URL rules. {hint}\033[0m")
         return None
     return ExtensionBrowser(bridge, allowed_domains=allowed, on_event=log, **options)
 
