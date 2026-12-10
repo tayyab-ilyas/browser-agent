@@ -95,7 +95,6 @@
   @media (max-width: 639px) {
     #features { --hm: 2; }   /* the grown checklist panel makes this section two phone screens */
     #tasks { --hm: 2; }      /* four example runs on a phone (two screens) */
-    #ext-setup { --hm: 2; }  /* the setup words and both screenshots stacked: two phone screens */
     #features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split { min-height: 0; }
     #install .frame--split::before, #faq .frame--split::before { display: none; }
     :is(#features .panel:has(.ui-checks), #install .frame--split, #faq .frame--split) > .stage { position: relative; inset: auto; padding: 24px 16px; }
@@ -138,9 +137,31 @@
   #ext-setup .t-lead code { white-space: nowrap; }
   .own__shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: #fff; }
   .own__shot--popup img { max-width: 328px; }
+  .own__shots { display: grid; gap: var(--s-4); justify-items: start; }
+  /* below desktop the extension block keeps its words; its commands are in #ext-setup's screenshots */
+  @media (max-width: 1279px) { #tasks .own__code { display: none; } #tasks .own { margin-top: var(--s-6); } }
+  @media (max-width: 639px) { .tasks { row-gap: var(--s-4); } }
+  /* a phone shows the connected popup, the step that proves the pairing */
+  /* the popup stands at its own size on a sand panel that spans the column, line to line */
+  .own__shot--popup { justify-self: stretch; display: grid; place-items: center; padding: 16px; border-radius: var(--r-md); background: #d9ccb7; }
+  @media (max-width: 639px) {
+    .own__shot--ext { display: none; }
+    #tasks .own .own__list { display: none; }   /* a phone reads the three limits in #ext-setup's neighbour, the full list stays on desktop */
+  }
   @media (max-width: 639px) {
     .tasks > .task--desk { display: none; }   /* the HN run is the hero's; the Star approval repeats the form's */
   }
+  /* tablet and small laptop: the --help window grows to fit its lines (no fixed ratio), wrapping a long
+     comment rather than cutting it, so #faq stays one screen */
+  @media (max-width: 1279px) {
+    #faq .frame--split { min-height: 0; }
+    #faq .frame--split::before { display: none; }
+    #faq .frame--split > .stage { position: relative; inset: auto; padding: 32px 24px; }
+    #faq .frame--split > .stage > .at-rise { position: relative; inset: auto; }
+    #faq .ui-code__ln { white-space: pre-wrap; overflow-wrap: anywhere; }
+  }
+  /* tablet footer: three link columns of four, so the row ends on the right line */
+  @media (min-width: 640px) and (max-width: 1023px) { .footer .footer__col { grid-column: auto / span 4; } }
 </style>
 </head>
 <body>
@@ -156,7 +177,7 @@
     <a class="nav__logo" href="#top"><span class="mark" data-mark="ring" aria-hidden="true"></span>browser-agent</a>
     <nav class="nav__links" aria-label="Main">
       <div class="nav__item"><a class="nav__link" href="#tasks">Tasks</a></div>
-      <div class="nav__item"><a class="nav__link" href="#own-chrome">Your Chrome</a></div>
+      <div class="nav__item"><a class="nav__link" href="#ext-setup">Your Chrome</a></div>
       <div class="nav__item"><a class="nav__link" href="#features">Safety</a></div>
       <div class="nav__item"><a class="nav__link" href="#install">Install</a></div>
       <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
@@ -283,22 +304,21 @@
 
   <section class="section" id="ext-setup" aria-labelledby="ext-setup-h">
     <div class="wrap">
-      <div class="section-head">
-        <h2 id="ext-setup-h">Set up extension mode in two steps</h2>
-        <p class="t-lead">First, in chrome://extensions, turn on Developer mode and click Load unpacked: the browser-agent bridge appears. Then paste the token from <code>--extension-setup</code> into its popup and click Save: it says connected while a run is going.</p>
-      </div>
-      <div class="grid grid--top own__shots">
-        <figure class="own__shot span-8">
-          <picture>
-            <source media="(max-width: 639px)" srcset="assets/extension/ext-card.png" width="424" height="232">
+      <div class="grid grid--top">
+        <div class="span-5 stack-5">
+          <h2 id="ext-setup-h">Set up extension mode in two steps</h2>
+          <p class="t-lead">First, in chrome://extensions, turn on Developer mode and click Load unpacked: the browser-agent bridge appears. Then paste the token from <code>--extension-setup</code> into its popup and click Save: it says connected while a run is going.</p>
+        </div>
+        <div class="span-6 start-7 own__shots">
+          <figure class="own__shot own__shot--ext">
             <img src="assets/extension/ext-installed.png" width="1100" height="430" loading="lazy" decoding="async"
                  alt="chrome://extensions with Developer mode on and the browser-agent bridge extension loaded unpacked and enabled">
-          </picture>
-        </figure>
-        <figure class="own__shot own__shot--popup span-4">
-          <img src="assets/extension/ext-connected.png" width="328" height="339" loading="lazy" decoding="async"
-               alt="The browser-agent extension popup showing Status: connected, with the pairing token saved">
-        </figure>
+          </figure>
+          <figure class="own__shot own__shot--popup">
+            <img src="assets/extension/ext-connected.png" width="328" height="339" loading="lazy" decoding="async"
+                 alt="The browser-agent extension popup showing Status: connected, with the pairing token saved">
+          </figure>
+        </div>
       </div>
     </div>
   </section>
@@ -428,7 +448,7 @@
           <a class="nav__logo" href="#top"><span class="mark" data-mark="ring" aria-hidden="true"></span>browser-agent</a>
           <p class="footer__lede">A Python CLI that drives a real Chrome window from plain-English prompts.</p>
         </div>
-        <div class="span-2 start-7 footer__col"><h3>Product</h3><ul><li><a href="#tasks">Tasks</a></li><li><a href="#own-chrome">Your Chrome</a></li><li><a href="#features">Safety</a></li></ul></div>
+        <div class="span-2 start-7 footer__col"><h3>Product</h3><ul><li><a href="#tasks">Tasks</a></li><li><a href="#ext-setup">Your Chrome</a></li><li><a href="#features">Safety</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Start</h3><ul><li><a href="#install">Install</a></li><li><a href="#faq">Questions</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Source</h3><ul><li><a href="https://github.com/tayyab-ilyas/browser-agent">Repository</a></li><li><a href="https://github.com/tayyab-ilyas/browser-agent/issues">Issues</a></li></ul></div>
       </div>
