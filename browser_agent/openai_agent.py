@@ -181,15 +181,21 @@ class OpenAIAgent:
         """Ask the running request to stop: before its next model call or browser action."""
         self._stop.set()
 
+    def clear_stop(self) -> None:
+        """Drop a stop that came too late to stop anything (the run had already finished)."""
+        self._stop.clear()
+
     def _stopped(self, items: list) -> RunStopped:
         self._unanswered = [i for i in items if isinstance(i, dict) and i.get("type") == "function_call_output"]
+        self._stop.clear()
         if self.log:
             self.log.write("stopped")
         return RunStopped()
 
     def run(self, user_text: str) -> str:
         """Run one request to completion. Raises RunStopped if stop() is called meanwhile."""
-        self._stop.clear()
+        # The stop flag is not cleared here: a stop() that comes just before run() must still stop
+        # it. It is cleared when the stop takes effect (_stopped) or by clear_stop().
         self.hit_step_limit = False
         if self.log:
             self.log.write("user", text=user_text, provider="openai")

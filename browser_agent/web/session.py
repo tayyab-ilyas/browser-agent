@@ -266,10 +266,17 @@ class Session:
 
     def _task(self, text: str, run: ChatWriter) -> None:
         self._steps = {}
+        if self.agent is not None:
+            self.agent.clear_stop()  # a stale stop from the last run; a new one sets _cancel_wait too
         try:
             if not self._ready(run):
                 return
-            run.set_status("running", "")
+            if self.approver is not None:
+                self.approver.reset()  # an approval never carries over to the next task or chat
+            if self._cancel_wait.is_set():  # Stop pressed while the browser or agent was starting
+                self.agent.stop()
+            else:
+                run.set_status("running", "")
             try:
                 answer = self.agent.run(text)
             except RunStopped:
@@ -287,7 +294,7 @@ class Session:
             elif "closed" in str(e).lower() and "target" in str(e).lower():
                 self._browser_lost(run, str(e))
             else:
-                raise
+                run.notice(f"Something went wrong: {e}", "error", in_chat=True)
         finally:
             for item_id, state in list(self._steps.items()):
                 run.update(item_id, state="skipped")
@@ -492,7 +499,7 @@ class Session:
             self._approvals.pop(item, None)
         run.update(item, state="approved" if ok else "denied",
                    **({"denied_by": self._why} if not ok and self._why else {}))
-        if self._running and run.current and not (self.agent and self.agent._stop.is_set()):
+        if self._running and run.current and not self._cancel_wait.is_set():
             run.set_status("running", "")
         return ok
 

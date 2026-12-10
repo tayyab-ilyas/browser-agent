@@ -50,8 +50,17 @@ class RunLog:
     """Writes runs/<timestamp>/log.jsonl and saves screenshots there."""
 
     def __init__(self, root: Path) -> None:
-        self.dir = root / datetime.now().strftime("%Y%m%d-%H%M%S")
-        self.dir.mkdir(parents=True, exist_ok=True)
+        root.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        for n in range(1000):  # two logs started in the same second get stamp, stamp-2, ...
+            self.dir = root / (stamp if n == 0 else f"{stamp}-{n + 1}")
+            try:
+                self.dir.mkdir()
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise FileExistsError(f"no free run folder for {stamp} in {root}")
         self._file = (self.dir / "log.jsonl").open("a", encoding="utf-8")
         self._shots = 0
 
@@ -162,6 +171,10 @@ class Agent:
         """Ask the running request to stop: before its next model call or browser action."""
         self._stop.set()
 
+    def clear_stop(self) -> None:
+        """Drop a stop that came too late to stop anything (the run had already finished)."""
+        self._stop.clear()
+
     def _stopped(self, results: list | None = None) -> RunStopped:
         """Close the transcript cleanly (every tool_use answered, an assistant turn last), so a
         follow-up message works, and return the exception to raise."""
@@ -169,6 +182,7 @@ class Agent:
             self.messages.append({"role": "user", "content": results})
         if self.messages and self.messages[-1]["role"] == "user":
             self.messages.append({"role": "assistant", "content": "Stopped: the user stopped this run."})
+        self._stop.clear()
         if self.log:
             self.log.write("stopped")
         return RunStopped()
@@ -176,7 +190,8 @@ class Agent:
     def run(self, user_text: str) -> str:
         """Run one user request to completion. Call again with a follow-up to continue.
         Raises RunStopped if stop() is called meanwhile."""
-        self._stop.clear()
+        # The stop flag is not cleared here: a stop() that comes just before run() must still stop
+        # it. It is cleared when the stop takes effect (_stopped) or by clear_stop().
         self.hit_step_limit = False
         self.messages.append({"role": "user", "content": user_text})
         if self.log:

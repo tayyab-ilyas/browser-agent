@@ -237,6 +237,12 @@ class Approver:
         self._granted: set[tuple[str, str, str]] = set()
         self.current: dict = {}
 
+    def reset(self) -> None:
+        """Forget approvals given so far. Call before each new task: a yes covers repeats of the
+        same action within one task only, never a later task or chat."""
+        self._granted.clear()
+        self.current = {}
+
     def __call__(self, context: BetaConfirmContext) -> bool:
         name = context.member
         if self.mode == "none" or name in READ_ONLY:

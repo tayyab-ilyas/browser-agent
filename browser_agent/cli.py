@@ -393,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
                     break
                 if task.lower() in ("", "exit", "quit", "q"):
                     break
+            approver.reset()  # an approval never carries over to the next task
             try:
                 answer = agent.run(task)
             except ToolsetUsageError as e:  # e.g. debugging cancelled in Chrome, extension gone
