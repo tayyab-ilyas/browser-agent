@@ -89,7 +89,10 @@ browser-agent --allow github.com "open my most recent pull request"
 Run `browser-agent` without a task to start an interactive session, where you
 type one task after another. `python -m browser_agent` works the same way.
 
-Each run writes its log and screenshots to `~/.browser-agent/runs`.
+Each run writes its log and screenshots to its own folder in
+`~/.browser-agent/runs`, named by the time it started, such as
+`20261211-101500`. A second run started in the same second gets
+`20261211-101500-2`.
 
 ## Staying logged in
 
@@ -213,11 +216,16 @@ it. Keep the terminal open while you use the app; Ctrl+C stops it.
 - **Approvals:** a risky step appears as a card with the action and why it
   was flagged. Click **Approve action** or **Deny action**, or press Y or N.
   Nothing risky happens while no one is there to answer: the card waits, and
-  closing the page never counts as a yes.
+  closing the page never counts as a yes. A follow-up asks again, as on the
+  command line.
+- **Blocked pages:** if the agent tries to open a page the URL rules refuse,
+  the chat says so in plain words, and whether browser-agent always blocks
+  that address or it just isn't on your allowed sites.
 - **Live view:** the page the agent is on, its address and its tabs, updated
   after every step.
 - **Stop run:** ends the run after the current step and denies any approval
-  that's waiting.
+  that's waiting. Steps it didn't get to show as skipped, and the chat says
+  "Stopped before the agent finished."
 - **Sidebar:** past runs from `~/.browser-agent/runs`, settings, and which
   browser and model are in use.
 
@@ -225,6 +233,8 @@ Settings work like the command-line options: browser, provider and model,
 effort, when to ask, and allowed sites. Changes apply from the next task. The
 API key isn't a setting: it comes from your environment or `.env`, as
 described in [Authentication](#authentication), and the page never sees it.
+browser-agent reads `.env` only when it starts, so after adding or changing a
+key, stop it with Ctrl+C and run `browser-agent --web` again.
 
 ### Two browser choices
 
@@ -269,6 +279,11 @@ Proceed? [y/N]
 ```
 
 Pressing Enter or typing anything other than `y` skips the action.
+
+A yes covers only that action: if the agent repeats exactly the same action
+on the same page later in the same task, it doesn't ask again. The next task
+always asks again, including a follow-up in an interactive session or in the
+web app.
 
 `--approve` controls when it asks:
 
