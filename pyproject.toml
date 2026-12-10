@@ -24,4 +24,4 @@ browser-agent = "browser_agent.cli:main"
 include = ["browser_agent", "browser_agent.*"]
 
 [tool.setuptools.package-data]
-browser_agent = ["*.js", "extension/**/*"]
+browser_agent = ["*.js", "extension/**/*", "web/static/**/*"]

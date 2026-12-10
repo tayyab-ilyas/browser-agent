@@ -132,10 +132,19 @@ class Hub:
             self.send({"type": "notice", **fields})
 
     def new_chat(self) -> None:
+        """Start an empty chat. Writes through an older chat's ChatWriter are dropped from now on."""
         with self._lock:
-            self.chat_id = self._new_chat_id()
+            chat_id = self._new_chat_id()
+            if chat_id == self.chat_id:
+                chat_id += f"-{next(self._ids)}"
+            self.chat_id = chat_id
             self.items = []
+            self.status = {"status": "idle", "detail": ""}
             self.send(self.hello())
+
+    def writer(self) -> "ChatWriter":
+        """A handle for one run's writes, tied to the chat open now (see ChatWriter)."""
+        return ChatWriter(self, self.chat_id)
 
     def hello(self) -> dict:
         with self._lock:
@@ -173,6 +182,46 @@ class Hub:
     def watching(self) -> int:
         with self._lock:
             return len(self._clients)
+
+
+class ChatWriter:
+    """One run's view of the hub. A run started in one chat must not write into the next one:
+    after "New chat", its late items, updates and status changes are dropped. Frames, tabs and
+    notices are about the browser, not the chat, so they still go through."""
+
+    def __init__(self, hub: Hub, chat_id: str) -> None:
+        self.hub = hub
+        self.chat_id = chat_id
+
+    @property
+    def current(self) -> bool:
+        return self.hub.chat_id == self.chat_id
+
+    def add(self, kind: str, **fields: Any) -> str:
+        with self.hub._lock:
+            return self.hub.add(kind, **fields) if self.current else ""
+
+    def update(self, item_id: str, **patch: Any) -> None:
+        with self.hub._lock:
+            if self.current:
+                self.hub.update(item_id, **patch)
+
+    def set_status(self, status: str, detail: str = "") -> None:
+        # The final "idle" still goes out after "New chat": it tells the pages the old run has
+        # really ended, so a new task can start. (One worker runs everything, so no newer run
+        # can be going yet.)
+        with self.hub._lock:
+            if self.current or status == "idle":
+                self.hub.set_status(status, detail)
+
+    def notice(self, text: str, level: str = "info", action: str | None = None, *, in_chat: bool = False) -> None:
+        with self.hub._lock:
+            if in_chat and not self.current:
+                return
+            self.hub.notice(text, level, action, in_chat=in_chat)
+
+    def __getattr__(self, name: str) -> Any:  # set_frame, set_tabs, get, send ...
+        return getattr(self.hub, name)
 
 
 def _response(status: int, reason: str, body: bytes = b"", content_type: str = "text/plain; charset=utf-8",
@@ -323,8 +372,9 @@ def start(backend: Backend, *, port: int = 0, open_browser: bool = False, versio
 
 
 def run(backend: Backend, *, port: int = DEFAULT_WEB_PORT, open_page: bool = True, version: str = "",
-        say: Callable[[str], None] = print) -> int:
+        extra: list[str] | None = None, say: Callable[[str], None] | None = None) -> int:
     """Start the server, print (and open) the link, and serve until Ctrl+C."""
+    say = say or (lambda m: print(m, flush=True))  # flushed: tests read the link through a pipe
     server = WebServer(backend, port=port, version=version)
     try:
         server.start()
@@ -332,8 +382,13 @@ def run(backend: Backend, *, port: int = DEFAULT_WEB_PORT, open_page: bool = Tru
         say(f"\033[31mPort {port} on 127.0.0.1 is in use (is browser-agent --web already running?). "
             "Pick another with --web-port.\033[0m")
         return 1
-    say(f"browser-agent is running at \033[1m{server.url}\033[0m")
-    say("\033[2mOnly this link works (it carries a key for this run). Press Ctrl+C to stop.\033[0m")
+    say(f"browser-agent web app: {server.url}")
+    if open_page:
+        say("Opening it in your browser. Keep this window open; Ctrl+C stops it.")
+    else:
+        say("Open that link in your browser. Keep this window open; Ctrl+C stops it.")
+    for line in extra or []:
+        say(f"\033[2m{line}\033[0m")
     if open_page:
         server.open_browser()
     try:
