@@ -53,7 +53,6 @@ T_BLOCKED_ALLOW = "Blocked {url}: it isn't on your allowed sites."
 T_BLOCKED_ALWAYS = "Blocked {url}: browser-agent never opens local, private or non-web addresses."
 T_POPUP_ALWAYS = "Closed a pop-up that opened {url}: browser-agent never opens local, private or non-web addresses."
 T_POPUP_ALLOW = "Closed a pop-up that opened {url}: it isn't on your allowed sites."
-T_STOPPED = "Stopped."
 T_STEP_LIMIT = 'Stopped after {n} steps, the most for one task. Send "continue" to keep going.'
 T_BUSY = "A task is already running. Wait for it to finish, or stop it."
 T_NEW_CHAT_STOPPED = "The run was stopped so a new chat could start."
