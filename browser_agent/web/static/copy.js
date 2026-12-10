@@ -74,7 +74,7 @@ export const COPY = {
 
   composer: {
     placeholder: 'What should the agent do?',
-    placeholderFollowUp: 'Ask a follow-up, or give a new task',
+    placeholderFollowUp: 'Follow-up or new task',
     placeholderHistory: 'This is a past run. Start a new chat to run a task.',
     send: 'Send task',
     stop: 'Stop run',

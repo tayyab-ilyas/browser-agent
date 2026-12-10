@@ -59,7 +59,7 @@ One line, muted. It names the step, never just spins.
 | where | text |
 |---|---|
 | Placeholder, new chat | What should the agent do? |
-| Placeholder, follow-up | Ask a follow-up, or give a new task |
+| Placeholder, follow-up | Follow-up or new task |
 | Placeholder, past run open | This is a past run. Start a new chat to run a task. |
 | Send button | Send task |
 | Stop button | Stop run |
