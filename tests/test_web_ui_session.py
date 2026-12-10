@@ -133,6 +133,9 @@ class UIOnRealSession(unittest.TestCase):
         # the reason is shown once, not as both the error and the result
         text = step.inner_text()
         self.assertEqual(text.count("is not a public"), 1, text)
+        notice = self.page.locator('.item--notice[data-level="warn"]')
+        expect(notice).to_have_count(1)
+        expect(notice).to_contain_text("localhost")
 
     def test_unexpected_error_shows_in_the_chat(self):
         self.go([lambda kw: RuntimeError("something unexpected")])

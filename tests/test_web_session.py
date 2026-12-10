@@ -280,7 +280,24 @@ class RealSession(unittest.TestCase):
         step = self.final(self.items("step")[0]["id"])
         self.assertEqual(step["state"], "error", step)
         self.assertFalse([h for h in hits if h.startswith("localhost ")], hits)
+        # plain words in the chat, once (the step keeps the raw line as detail)
+        warns = [n for n in self.items("notice") if n.get("level") == "warn"]
+        self.assertEqual(len(warns), 1, warns)
+        self.assertIn("localhost", warns[0]["text"])
+        self.assertNotEqual(warns[0]["text"].strip(), step["error"].strip())
         self.assert_ended_clean()
+
+    def test_allowlist_refusal_says_so(self):
+        self.ws.send({"type": "settings.set", "settings": {"allow": ["example.com"]}})
+        self.drain()
+        try:
+            self.run_task([turn(("tool", "navigate", {"url": "https://wikipedia.org/"})), turn(("text", "blocked"))])
+            warns = [n for n in self.items("notice") if n.get("level") == "warn"]
+            self.assertEqual(len(warns), 1, warns)
+            self.assertIn("wikipedia.org", warns[0]["text"])
+        finally:
+            self.ws.send({"type": "settings.set", "settings": {"allow": []}})
+            self.drain()
 
     def _api_error(self):
         """An SDK-shaped error (the session recognises them by module and class name)."""
