@@ -142,6 +142,9 @@
   @media (max-width: 639px) { .webapp__shot img { aspect-ratio: 930 / 840; object-fit: cover; object-position: 32% 0; } }
   @media (max-width: 639px) { #web-app { --hm: 1; } #web-app .own__list { display: none; } }   /* a phone: the window, the card and its one line */
   .own__shot { margin: 0; }
+  /* the launch video: 16:9, sized so heading, video and note fit one screen */
+  #video .frame { background: #000; aspect-ratio: 16 / 9; width: min(100%, calc((100svh - 320px) * 16 / 9)); margin: 0; }
+  #video .frame > .frame__img { width: 100%; height: 100%; object-fit: contain; }
   #ext-setup .t-lead code { white-space: nowrap; }
   .own__shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: #fff; }
   .own__shot--popup img { max-width: 328px; }
@@ -237,6 +240,20 @@
         </div></div>
       </div>
     </div></div>
+  </section>
+
+  <section class="section" id="video" aria-labelledby="video-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head"><h2 id="video-h">One task, start to finish. <span class="muted">Approved at every risky step.</span></h2></div>
+        <figure class="frame frame--photo">
+          <video class="frame__img" controls playsinline preload="metadata" poster="media/poster-launch.jpg" aria-label="browser-agent's 29-second launch video: a task typed in plain English, Chrome reading an issue list, and an approval prompt before Post">
+            <source src="media/browser-agent-launch.mp4" type="video/mp4">
+          </video>
+        </figure>
+        <p class="t-small muted">Made with <a class="link" href="https://github.com/tayyab-ilyas/trailerkit">trailerkit</a>. The issue tracker is sample data; the terminal lines are browser-agent's own.</p>
+      </div>
+    </div>
   </section>
 
   <section class="section g2" id="tasks" aria-labelledby="tasks-h">

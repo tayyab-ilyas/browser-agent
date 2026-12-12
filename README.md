@@ -12,6 +12,10 @@ driver carries out the model's actions in a visible Chrome window, so you can
 watch each step. Before anything consequential, it stops and asks you to
 approve.
 
+[![browser-agent's launch video: a task typed in the terminal, Chrome reading a bug list, and an approval prompt before Post](docs/media/launch-video.gif)](https://tayyab-ilyas.github.io/browser-agent/media/browser-agent-launch.mp4)
+
+<sub>The launch video, made with <a href="https://github.com/tayyab-ilyas/trailerkit">trailerkit</a>. The issue tracker in it is sample data. Click for the full video with sound.</sub>
+
 ## Install
 
 You need Python 3.10 or newer. Google Chrome is optional: browser-agent uses
